@@ -102,11 +102,13 @@ export const authOptions: NextAuthOptions = {
 
       // Expired Google OAuth token — attempt refresh.
       if (token.refreshToken) {
-        const refreshed = await refreshGoogleAccessToken(token)
-        if (!refreshed.error) return refreshed
+        // On failure the session stays, marked with an error, and the next
+        // session check tries again.
+        return refreshGoogleAccessToken(token)
       }
+      if (token.accessToken) return { ...token, error: 'RefreshAccessTokenError' }
 
-      // Fallback for Developer/Credentials or persistent sessions: extend JWT validity for 30 days
+      // Developer login has no Google token to refresh.
       token.expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000
       token.error = undefined
       return token

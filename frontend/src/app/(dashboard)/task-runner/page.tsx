@@ -1,9 +1,13 @@
 "use client";
 
-import { PageHeader } from '@/components/page-header'
-import { useState, useRef } from "react";
-import { Sparkles, CheckCircle2, Circle, Play, RefreshCw, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Meter } from "@/components/flawik/meter";
+import { StreamLog } from "@/components/flawik/stream-log";
+import { Thinking } from "@/components/flawik/thinking";
 import { MarkdownRenderer } from "@/components/markdown-renderer";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { getAccessToken } from "@/lib/auth-store";
 
 interface TaskStep {
@@ -19,7 +23,7 @@ export default function TaskRunnerPage() {
   const [steps, setSteps] = useState<TaskStep[]>([]);
   const [progress, setProgress] = useState(0);
   const [finalOutput, setFinalOutput] = useState("");
-  const outputEndRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState("");
 
   const API_BASE = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
 
@@ -30,6 +34,7 @@ export default function TaskRunnerPage() {
     setSteps([]);
     setProgress(0);
     setFinalOutput("");
+    setError("");
 
     try {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -117,115 +122,74 @@ export default function TaskRunnerPage() {
       }
     } catch (err) {
       console.error("Task run error", err);
-      setFinalOutput("Network error. Ensure the backend is running on port 8000.");
+      setError(err instanceof TypeError ? "Could not reach the server. Check your connection and try again." : err instanceof Error ? err.message : "The task could not finish.");
     } finally {
       setIsRunning(false);
-      outputEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   };
 
+  const finished = steps.filter((step) => step.status === "completed").length;
+
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5">
       <PageHeader title="Task runner" description="Describe a goal. The agent plans the steps, runs each one, and checks the result." />
 
-      {/* Input Panel */}
-      <div className="bg-card border rounded-xl p-5 shadow-sm space-y-4">
-        <label className="text-sm font-medium text-foreground block">
-          Describe your goal or task:
-        </label>
+      <form
+        className="rounded-xl border border-border bg-card focus-within:border-primary/50"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleRun();
+        }}
+      >
         <textarea
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="e.g. Research the latest advances in solid-state batteries, then summarize the top 3 companies working on them with their latest funding and commercial milestones."
-          className="w-full h-24 p-3 bg-background border rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary"
+          aria-label="Goal"
+          placeholder="What should be done? For example: compare three note-taking apps and recommend one for a small team"
+          className="block h-28 w-full resize-none rounded-xl bg-transparent px-4 py-3 text-base text-foreground placeholder:text-muted-foreground focus:outline-none sm:text-[15px]"
           disabled={isRunning}
         />
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-            <span>Autonomous pipeline: Planner → Executor → Verifier</span>
-          </div>
-          <button
-            onClick={handleRun}
-            disabled={!prompt.trim() || isRunning}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground font-medium text-sm rounded-lg hover:opacity-90 transition disabled:opacity-50 min-h-[44px]"
-          >
-            {isRunning ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                Running...
-              </>
-            ) : (
-              <>
-                <Play className="w-4 h-4" />
-                Run Task
-              </>
-            )}
-          </button>
+        <div className="flex justify-end px-3 pb-3">
+          <Button type="submit" disabled={!prompt.trim() || isRunning} className="gap-2">
+            {isRunning && <Loader2 className="h-4 w-4 animate-spin" />}
+            {isRunning ? "Running" : "Run task"}
+          </Button>
         </div>
-      </div>
+      </form>
 
-      {/* Progress */}
-      {(steps.length > 0 || isRunning) && (
-        <div className="bg-card border rounded-xl p-4 shadow-sm space-y-3">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {isRunning ? "Executing plan..." : "Plan complete"}
-            </span>
-            <span>{progress}%</span>
-          </div>
-          <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-            <div
-              className="h-full bg-primary transition-all duration-300"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
+      {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">{error}</p>}
 
-          <ul className="space-y-2 pt-1">
-            {steps.map((step) => (
-              <li
-                key={step.index}
-                className={`flex items-start gap-3 p-3 rounded-lg border transition-all ${
-                  step.status === "running"
-                    ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                    : step.status === "completed"
-                      ? "border-emerald-500/30 bg-emerald-500/5"
-                      : "border-border bg-background/50"
-                }`}
-              >
-                <span className="mt-0.5 shrink-0">
-                  {step.status === "running" && <Loader2 className="w-4 h-4 text-primary animate-spin" />}
-                  {step.status === "completed" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
-                  {step.status === "pending" && <Circle className="w-4 h-4 text-muted-foreground/40" />}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-muted-foreground">Step {step.index}</span>
-                    <h3 className="text-sm font-medium text-foreground truncate">{step.title}</h3>
-                  </div>
-                  {step.output && (
-                    <p className="mt-1.5 text-xs text-foreground/80 whitespace-pre-wrap break-words max-h-40 overflow-y-auto">
-                      {step.output}
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {isRunning && steps.length === 0 && <Thinking label="Planning the steps" />}
+
+      {steps.length > 0 && (
+        <section className="rounded-xl border border-border bg-card p-5">
+          <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+            <h2 className="font-semibold text-foreground">Plan</h2>
+            <span className="tabular-nums text-muted-foreground">{finished} of {steps.length} done</span>
+          </div>
+          <Meter value={progress} label="Task progress" className="mb-5" />
+          <StreamLog
+            steps={steps.map((step) => ({
+              id: String(step.index),
+              label: step.title,
+              status: step.status === "completed" ? "done" : step.status,
+              content: step.output ? (
+                <details className="mt-1 text-[13px] text-muted-foreground">
+                  <summary className="w-fit cursor-pointer hover:text-foreground">Show result</summary>
+                  <div className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-background p-3 leading-6 text-foreground">{step.output}</div>
+                </details>
+              ) : undefined,
+            }))}
+          />
+        </section>
       )}
 
-      {/* Final Deliverable */}
       {finalOutput && (
-        <div className="min-w-0 max-w-full space-y-4 rounded-xl border-2 border-primary/30 bg-card p-4 shadow-lg sm:p-6">
-          <div className="flex items-center gap-2 border-b pb-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-            <h2 className="text-lg font-bold text-foreground">Final Deliverable</h2>
-          </div>
+        <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
+          <h2 className="mb-4 text-lg font-semibold text-foreground">Result</h2>
           <MarkdownRenderer content={finalOutput} />
-        </div>
+        </section>
       )}
-      <div ref={outputEndRef} />
     </div>
   );
 }

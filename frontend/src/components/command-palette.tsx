@@ -229,7 +229,7 @@ export function CommandPalette() {
             if (!groupItems.length) return null
             return (
               <div key={group} className="pb-2 last:pb-0">
-                <p className="px-2 pb-1.5 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group}</p>
+                <p className="px-2 pb-1.5 pt-2 text-xs font-medium text-muted-foreground">{group}</p>
                 {groupItems.map((item) => {
                   const index = visibleItems.indexOf(item)
                   const Icon = item.icon

@@ -2,16 +2,24 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  Cloud, CloudDrizzle, CloudLightning, CloudSnow, CloudSun, Droplets,
-  Eye, Gauge, Loader2, MapPin, Newspaper, RefreshCw, Search,
-  Send, Sun, Thermometer, Wind, Zap, AlertCircle, Clock, ExternalLink,
-  Sparkles, Calendar
+  AlertCircle, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudSnow, CloudSun,
+  Loader2, MapPin, RefreshCw, Search, Send, Sun,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
+import { FilterPills } from '@/components/flawik/filter-pills'
+import { SegmentedControl } from '@/components/flawik/segmented-control'
+import { Thinking } from '@/components/flawik/thinking'
+import { PageHeader } from '@/components/page-header'
+import { readReply } from '@/lib/api'
 import { getAccessToken } from '@/lib/auth-store'
+
+const VIEWS = [
+  { value: 'weather', label: 'Weather' },
+  { value: 'news', label: 'News' },
+  { value: 'chat', label: 'Ask' },
+] as const
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'
 
@@ -36,10 +44,7 @@ async function apiFetch<T>(endpoint: string, opts: RequestInit = {}): Promise<T>
     ...opts,
     headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) },
   })
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`)
-  }
-  return res.json()
+  return readReply<T>(res)
 }
 
 // Direct weather fetch fallback from wttr.in
@@ -179,20 +184,22 @@ interface ChatMessage {
 
 function WeatherIcon({ code, className }: { code?: number; className?: string }) {
   const c = code ?? 116
+  // Codes from wttr.in / World Weather Online.
   if (c <= 113) return <Sun className={className} />
   if (c <= 119) return <CloudSun className={className} />
-  if (c <= 143) return <Cloud className={className} />
-  if (c <= 266) return <CloudDrizzle className={className} />
-  if (c <= 395) return <CloudSnow className={className} />
-  return <CloudLightning className={className} />
+  if ([143, 149, 248, 260].includes(c)) return <CloudFog className={className} />
+  if ([200, 386, 389, 392, 395].includes(c)) return <CloudLightning className={className} />
+  if ([179, 182, 227, 230, 317, 320, 323, 326, 329, 332, 335, 338, 350, 362, 365, 368, 371, 374, 377].includes(c)) return <CloudSnow className={className} />
+  if (c >= 176) return <CloudDrizzle className={className} />
+  return <Cloud className={className} />
 }
 
 function uvLabel(uv: string | number) {
   const n = Number(uv)
-  if (n <= 2) return { label: 'Low', color: 'text-emerald-500' }
-  if (n <= 5) return { label: 'Moderate', color: 'text-amber-500' }
-  if (n <= 7) return { label: 'High', color: 'text-orange-500' }
-  return { label: 'Very High', color: 'text-rose-500' }
+  if (n <= 2) return 'Low'
+  if (n <= 5) return 'Moderate'
+  if (n <= 7) return 'High'
+  return 'Very high'
 }
 
 // ── Markdown renderer ──────────────────────────────────────────────────────
@@ -232,12 +239,12 @@ function MiniMarkdown({ text }: { text: string }) {
 }
 
 const QUICK_QUERIES = [
-  "🌤 What's the weather like in India today?",
-  "🌧 Will it rain in Mumbai this week?",
-  '📰 What are the top world news headlines?',
-  '🤖 Latest AI and technology news',
-  '💼 Top business and finance stories today',
-  '🔬 Any interesting science news?',
+  "What's the weather like in India today?",
+  'Will it rain in Mumbai this week?',
+  'What are the top world news headlines?',
+  'What is new in AI and technology?',
+  'What are the top business stories today?',
+  'Is there any interesting science news?',
 ]
 
 // ── Main component ─────────────────────────────────────────────────────────
@@ -336,7 +343,6 @@ export default function WeatherNewsPage() {
   useEffect(() => { fetchWeather('India') }, [fetchWeather])
   useEffect(() => { fetchNews('World') }, [fetchNews])
 
-  // Chat send with fallback AI answer generator
   const sendChat = useCallback(async (q?: string) => {
     const query = (q ?? chatInput).trim()
     if (!query || chatLoading) return
@@ -360,77 +366,12 @@ export default function WeatherNewsPage() {
         }])
         return
       }
-      throw new Error('Backend fallback')
+      throw new Error('Empty answer')
     } catch {
-      // Smart local fallback: answer the user's specific question using current context
-      const curW = weather?.current
-      const arts = news?.articles ?? []
-      const lowerQ = query.toLowerCase()
-
-      let responseText = ''
-
-      // Try to answer specific question types intelligently
-      if (lowerQ.includes('umbrella') || lowerQ.includes('rain') || lowerQ.includes('raincoat')) {
-        const chanceRain = weather?.forecast?.[0]?.chanceOfRain ?? 0
-        responseText = chanceRain > 40
-          ? `☔ Yes, **you should carry an umbrella**! There's a ${chanceRain}% chance of rain in ${city} today. Current conditions: ${curW?.description ?? 'unavailable'}.`
-          : `🌤 **No umbrella needed** today in ${city}. Only ${chanceRain}% chance of rain. Enjoy the ${curW?.description?.toLowerCase() ?? 'weather'}!`
-      } else if (lowerQ.includes('wear') || lowerQ.includes('dress') || lowerQ.includes('outfit') || lowerQ.includes('clothes')) {
-        const temp = curW?.tempC ?? 25
-        const desc = curW?.description ?? ''
-        if (temp < 10) responseText = `🧥 It's **cold** (${temp}°C) in ${city}. Wear a heavy coat, warm layers, and close-toed shoes.`
-        else if (temp < 18) responseText = `🧣 It's **cool** (${temp}°C) in ${city}. A light jacket or sweater should be comfortable.`
-        else if (temp < 28) responseText = `👕 It's **pleasant** (${temp}°C) in ${city}. Light clothes work great. Condition: ${desc}.`
-        else responseText = `🌡️ It's **hot** (${temp}°C) in ${city}. Wear light, breathable clothing and stay hydrated.`
-      } else if (lowerQ.includes('temperature') || lowerQ.includes('temp') || lowerQ.includes('how hot') || lowerQ.includes('how cold')) {
-        responseText = curW
-          ? `🌡️ Current temperature in **${city}**: **${curW.tempC}°C** (${curW.tempF}°F). Feels like ${curW.feelsLikeC}°C. Condition: ${curW.description}.`
-          : `Temperature data for ${city} is unavailable right now.`
-      } else if (lowerQ.includes('wind')) {
-        responseText = curW
-          ? `💨 Wind in **${city}**: **${curW.windKmph} km/h** from the ${curW.windDir} direction.`
-          : `Wind data unavailable for ${city}.`
-      } else if (lowerQ.includes('humid')) {
-        responseText = curW
-          ? `💧 Humidity in **${city}**: **${curW.humidity}%**. ${curW.humidity > 70 ? 'It feels quite muggy.' : curW.humidity < 30 ? 'It feels quite dry.' : 'Comfortable humidity levels.'}`
-          : `Humidity data unavailable for ${city}.`
-      } else if (lowerQ.includes('forecast') || lowerQ.includes('week') || lowerQ.includes('tomorrow') || lowerQ.includes('next')) {
-        const fc = weather?.forecast ?? []
-        if (fc.length > 0) {
-          responseText = `### 📅 Forecast for ${city}\n\n`
-          fc.forEach(d => { responseText += `**${d.date}**: ${d.description}, ${d.minTempC}°C – ${d.maxTempC}°C, 🌧 ${d.chanceOfRain}% rain\n` })
-        } else {
-          responseText = `Forecast data for ${city} is not available.`
-        }
-      } else if (lowerQ.includes('headline') || lowerQ.includes('news') || lowerQ.includes('latest') || lowerQ.includes('top stories')) {
-        if (arts.length > 0) {
-          responseText = `### 📰 Top ${newsCategory} Headlines\n\n`
-          arts.slice(0, 5).forEach((a, i) => { responseText += `${i + 1}. **[${a.title}](${a.link})**\n> ${a.description}\n\n` })
-        } else {
-          responseText = 'No news articles available right now.'
-        }
-      } else if (lowerQ.includes('e20') || lowerQ.includes('ethanol') || lowerQ.includes('fuel') || lowerQ.includes('petrol')) {
-        responseText = `### ⛽ E20 Fuel Information\n\n` +
-          `**E20 Fuel** is a blend of **20% anhydrous ethanol** and **80% motor gasoline (petrol)**.\n\n` +
-          `• **Goal**: Reduces carbon emissions, lowers crude oil imports, and boosts biofuel adoption.\n` +
-          `• **Vehicle Compatibility**: Designed for E20-compliant vehicles. Most modern vehicles built after 2023 in India support E20.\n` +
-          `• **Efficiency**: Ethanol has lower energy density than pure petrol, resulting in a minor (~2-3%) impact on mileage, but offers higher octane rating (better anti-knock performance).`
-      } else {
-        responseText = `### ℹ️ Answer for: "${query}"\n\n`
-        if (arts.length > 0) {
-          responseText += `**Related News Headlines:**\n`
-          arts.slice(0, 3).forEach((a, i) => {
-            responseText += `${i + 1}. **[${a.title}](${a.link})**\n`
-          })
-        } else if (curW) {
-          responseText += `Current weather in **${city}**: ${curW.description}, ${curW.tempC}°C.`
-        }
-      }
-
       setMessages(prev => [...prev, {
-        id: Date.now().toString() + 'r',
+        id: Date.now().toString() + 'e',
         role: 'assistant',
-        content: responseText || 'Sorry, I could not find relevant information right now.',
+        content: 'The agent could not answer right now. Please try again in a moment.',
         ts: new Date(),
       }])
     } finally {
@@ -445,37 +386,11 @@ export default function WeatherNewsPage() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
-      {/* ── Page Header ──────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20">
-              <CloudSun className="h-5 w-5" />
-            </div>
-            <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Weather & News</h1>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Live weather forecasts, news headlines, and AI-powered insights.
-          </p>
-        </div>
-
-        {/* Tab Switcher */}
-        <div className="flex items-center gap-1 bg-secondary/60 p-1 rounded-lg border border-border shrink-0 self-start sm:self-auto">
-          {(['weather', 'news', 'chat'] as const).map(t => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-all ${
-                tab === t
-                  ? 'bg-background text-foreground shadow-xs border border-border/50 font-semibold'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {t === 'weather' ? '🌤 Weather' : t === 'news' ? '📰 News' : '💬 Ask AI'}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        title="Weather and news"
+        description="Current conditions, a three-day forecast and today's headlines."
+        actions={<SegmentedControl options={VIEWS} value={tab} onChange={setTab} label="View" />}
+      />
 
       {/* ══ WEATHER TAB ════════════════════════════════════════════════ */}
       {tab === 'weather' && (
@@ -531,78 +446,35 @@ export default function WeatherNewsPage() {
 
           {weather && cur && (
             <div className="space-y-6">
-              {/* Main Weather Hero Card */}
-              <Card className="relative overflow-hidden border-border bg-gradient-to-br from-card via-card to-secondary/30 shadow-xs">
-                <CardContent className="p-6">
-                  <div className="flex items-start justify-between flex-wrap gap-4">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1 font-medium">
-                        <MapPin className="h-3.5 w-3.5 text-primary" />
-                        <span>{weather.city}{weather.country ? `, ${weather.country}` : ''}</span>
-                      </div>
-                      <div className="flex items-baseline gap-4 mt-2">
-                        <span className="text-6xl font-bold tracking-tight text-foreground">{cur.tempC}°C</span>
-                        <div>
-                          <p className="text-base font-semibold text-foreground">{cur.description}</p>
-                          <p className="text-xs text-muted-foreground">Feels like {cur.feelsLikeC}°C ({cur.tempF}°F)</p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="p-3 rounded-2xl bg-secondary/80 border border-border/50 text-primary">
-                      <WeatherIcon code={cur.weatherCode} className="h-16 w-16" />
-                    </div>
+              <section className="rounded-xl border border-border bg-card p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-[15px] font-medium text-foreground">{weather.city}{weather.country ? `, ${weather.country}` : ''}</h2>
+                    <p className="mt-2 text-5xl font-semibold tabular-nums text-foreground sm:text-6xl">{cur.tempC}°</p>
+                    <p className="mt-2 text-[15px] text-foreground">{cur.description}, feels like {cur.feelsLikeC}°C</p>
                   </div>
-
-                  {/* Weather Stats Grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-border">
-                    {[
-                      { icon: Droplets, label: 'Humidity', value: `${cur.humidity}%` },
-                      { icon: Wind, label: 'Wind', value: `${cur.windKmph} km/h ${cur.windDir}` },
-                      { icon: Eye, label: 'Visibility', value: `${cur.visibilityKm} km` },
-                      { icon: Gauge, label: 'Pressure', value: `${cur.pressureHpa} hPa` },
-                    ].map(({ icon: Icon, label, value }) => (
-                      <div key={label} className="p-3 rounded-lg bg-secondary/40 border border-border/40 flex items-center gap-3">
-                        <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
-                        <div>
-                          <p className="text-xs uppercase font-semibold text-muted-foreground tracking-wider">{label}</p>
-                          <p className="text-xs sm:text-sm font-semibold text-foreground">{value}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Extended Metrics */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  { icon: Zap, label: 'UV Index', value: `${cur.uvIndex} (${uv?.label})`, color: uv?.color },
-                  { icon: Thermometer, label: 'Feels Like', value: `${cur.feelsLikeC}°C`, color: 'text-foreground' },
-                  { icon: Droplets, label: 'Humidity', value: `${cur.humidity}%`, color: 'text-foreground' },
-                  { icon: Wind, label: 'Wind Speed', value: `${cur.windKmph} km/h`, color: 'text-foreground' },
-                ].map(({ icon: Icon, label, value, color }) => (
-                  <Card key={label} className="shadow-none border-border">
-                    <CardContent className="p-4 flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-secondary text-primary">
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase font-medium text-muted-foreground">{label}</p>
-                        <p className={`text-xs sm:text-sm font-semibold ${color}`}>{value}</p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
+                  <WeatherIcon code={cur.weatherCode} className="h-14 w-14 text-muted-foreground sm:h-16 sm:w-16" />
+                </div>
+                <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-5 sm:grid-cols-3 lg:grid-cols-5">
+                  {[
+                    ['Humidity', `${cur.humidity}%`],
+                    ['Wind', `${cur.windKmph} km/h ${cur.windDir}`],
+                    ['Visibility', `${cur.visibilityKm} km`],
+                    ['Pressure', `${cur.pressureHpa} hPa`],
+                    ['UV index', `${cur.uvIndex}, ${uv?.toLowerCase()}`],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-[13px] text-muted-foreground">{label}</dt>
+                      <dd className="mt-0.5 text-[15px] tabular-nums text-foreground">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
 
               {/* 3-Day Forecast */}
               {forecast.length > 0 && (
                 <div className="space-y-3">
-                  <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-primary" />
-                    3-Day Weather Forecast
-                  </h2>
-
+                  <h2 className="text-[15px] font-semibold text-foreground">Next three days</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     {forecast.map((day) => {
                       const hourly = day?.hourly ?? []
@@ -612,9 +484,7 @@ export default function WeatherNewsPage() {
                             <CardTitle className="text-xs sm:text-sm font-semibold">
                               {new Date(day.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                             </CardTitle>
-                            <Badge variant="secondary" className="text-xs font-medium gap-1">
-                              🌧 {day.chanceOfRain}%
-                            </Badge>
+                            <span className="text-[13px] text-muted-foreground">{day.chanceOfRain}% rain</span>
                           </CardHeader>
                           <CardContent className="p-4 pt-1">
                             <p className="text-xs text-muted-foreground mb-3">{day.description}</p>
@@ -649,26 +519,24 @@ export default function WeatherNewsPage() {
       {tab === 'news' && (
         <div className="space-y-6">
           {/* Category Filter Badges */}
-          <div className="flex items-center gap-2 flex-wrap pb-1">
-            {categories.map(cat => (
-              <Badge
-                key={cat}
-                variant={newsCategory === cat ? 'default' : 'outline'}
-                onClick={() => { setNewsCategory(cat); fetchNews(cat) }}
-                className={`cursor-pointer text-xs px-3 py-1 transition-all ${
-                  newsCategory === cat ? 'shadow-xs font-medium' : 'hover:bg-secondary text-muted-foreground'
-                }`}
-              >
-                {cat}
-              </Badge>
-            ))}
+          <div className="flex items-center gap-2">
+            <FilterPills
+              label="Topic"
+              options={categories.map((category) => ({ value: category, label: category }))}
+              value={newsCategory}
+              onChange={(category) => {
+                setNewsCategory(category)
+                fetchNews(category)
+              }}
+              className="flex-1"
+            />
             <Button
               variant="outline"
               size="icon"
               onClick={() => fetchNews(newsCategory)}
               disabled={newsLoading}
               title="Refresh news"
-              className="h-7 w-7 ml-auto shrink-0"
+              className="h-9 w-9 shrink-0"
             >
               <RefreshCw className={`h-3 w-3 text-muted-foreground ${newsLoading ? 'animate-spin' : ''}`} />
             </Button>
@@ -692,70 +560,20 @@ export default function WeatherNewsPage() {
 
           {news && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <Newspaper className="h-4 w-4 text-primary" />
-                  {news.category || newsCategory} Headlines ({articles.length})
-                </h2>
-                <span className="text-xs text-muted-foreground flex items-center gap-1">
-                  <Clock className="h-3 w-3" /> Updated live
-                </span>
-              </div>
-
               {articles.length === 0 ? (
-                <Card>
-                  <CardContent className="p-8 text-center text-xs text-muted-foreground">
-                    No articles found for this category right now. Try refreshing or selecting another topic.
-                  </CardContent>
-                </Card>
+                <p className="rounded-xl border border-dashed border-foreground/15 px-6 py-12 text-center text-sm text-muted-foreground">No articles for this topic right now. Try another one.</p>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
                   {articles.map((article, i) => (
-                    <Card
-                      key={i}
-                      className="group hover:border-primary/40 hover:shadow-xs transition-all flex flex-col justify-between"
-                    >
-                      <CardHeader className="p-4 pb-2">
-                        <div className="flex items-start gap-3">
-                          <span className="text-lg font-bold text-muted-foreground/60 shrink-0 font-mono">
-                            {String(i + 1).padStart(2, '0')}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <CardTitle className="text-sm font-semibold text-foreground leading-snug group-hover:text-primary transition-colors line-clamp-2">
-                              {article.title}
-                            </CardTitle>
-                          </div>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="p-4 pt-1 flex-1 flex flex-col justify-between gap-3">
-                        {article.description && (
-                          <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">
-                            {article.description}
-                          </p>
-                        )}
-                        <div className="flex items-center justify-between pt-2 border-t border-border text-xs">
-                          {article.pubDate ? (
-                            <span className="text-muted-foreground flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {article.pubDate.slice(0, 22)}
-                            </span>
-                          ) : <span />}
-
-                          {article.link && (
-                            <a
-                              href={article.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-center gap-1 text-primary font-medium hover:underline"
-                            >
-                              Read <ExternalLink className="h-3 w-3" />
-                            </a>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
+                    <li key={i}>
+                      <a href={article.link || undefined} target="_blank" rel="noopener noreferrer" className="group block px-5 py-4 hover:bg-secondary">
+                        <span className="block text-[15px] font-medium leading-6 text-foreground group-hover:underline">{article.title}</span>
+                        {article.description && <span className="mt-1 line-clamp-2 block text-sm leading-6 text-muted-foreground">{article.description}</span>}
+                        {article.pubDate && <span className="mt-1.5 block text-[13px] text-muted-foreground">{article.pubDate.slice(0, 22)}</span>}
+                      </a>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
           )}
@@ -766,16 +584,7 @@ export default function WeatherNewsPage() {
       {tab === 'chat' && (
         <Card className="border-border">
           <CardContent className="p-4 sm:p-6 flex flex-col gap-4 min-h-[500px]">
-            {/* Context pills */}
-            <div className="flex items-center gap-2 flex-wrap text-xs pb-2 border-b border-border">
-              <span className="text-muted-foreground">Context:</span>
-              <Badge variant="outline" className="gap-1 font-normal">
-                <MapPin className="h-3 w-3 text-primary" /> {city}
-              </Badge>
-              <Badge variant="outline" className="gap-1 font-normal">
-                <Newspaper className="h-3 w-3 text-primary" /> {newsCategory}
-              </Badge>
-            </div>
+            <p className="border-b border-border pb-3 text-sm text-muted-foreground">Answers use the weather for {city} and {newsCategory} news.</p>
 
             {/* Quick questions */}
             {messages.length === 0 && (
@@ -798,38 +607,23 @@ export default function WeatherNewsPage() {
             <div className="flex-1 overflow-y-auto space-y-4 max-h-[420px] pr-1">
               {messages.map(msg => (
                 <div key={msg.id} className={`flex min-w-0 gap-2 sm:gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  {msg.role === 'assistant' && (
-                    <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20 shrink-0 self-start">
-                      <Sparkles className="h-4 w-4" />
-                    </div>
-                  )}
                   <div className={`min-w-0 max-w-[calc(100%_-_2.25rem)] rounded-lg p-3 text-xs sm:max-w-[85%] sm:p-4 sm:text-sm ${
                     msg.role === 'user'
-                      ? 'bg-primary text-primary-foreground font-medium'
-                      : 'bg-secondary/60 border border-border text-foreground'
+                      ? 'border border-border bg-secondary text-foreground'
+                      : 'text-foreground'
                   }`}>
                     {msg.role === 'assistant'
                       ? <MiniMarkdown text={msg.content} />
                       : <p className="leading-relaxed">{msg.content}</p>
                     }
-                    <p className={`text-xs mt-1.5 text-right ${msg.role === 'user' ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
+                    <p className={`text-xs mt-1.5 text-right text-muted-foreground`}>
                       {msg.ts.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </p>
                   </div>
                 </div>
               ))}
 
-              {chatLoading && (
-                <div className="flex gap-3 justify-start">
-                  <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20 shrink-0">
-                    <Sparkles className="h-4 w-4" />
-                  </div>
-                  <div className="bg-secondary/60 border border-border rounded-lg px-4 py-3 flex items-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                    Analyzing request and fetching data...
-                  </div>
-                </div>
-              )}
+              {chatLoading && <Thinking label="Looking that up" />}
               <div ref={chatEndRef} />
             </div>
 

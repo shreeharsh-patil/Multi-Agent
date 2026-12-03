@@ -153,6 +153,8 @@ export interface ApiResponse<T = unknown> {
   success: boolean
   data?: T
   error?: string
+  /** HTTP status of a failed request. Missing when the server was not reached. */
+  status?: number
   message?: string
 }
 

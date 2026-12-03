@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Search, Upload, BookOpen, Loader2, FileText, Sparkles, FolderOpen, History, X } from 'lucide-react'
+import { Search, Upload, BookOpen, Loader2, FileText, FolderOpen, History, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import Link from 'next/link'
@@ -205,7 +205,6 @@ export default function KnowledgeBasePage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-lg">
-                  <Sparkles className="h-5 w-5 text-primary" />
                   Answer
                 </CardTitle>
               </CardHeader>

@@ -2,22 +2,9 @@
 
 import { parseServerDate } from '@/lib/dates'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  BrainCircuit,
-  Check,
-  ChevronRight,
-  CircleGauge,
-  Edit3,
-  Loader2,
-  Pin,
-  Plus,
-  Search,
-  Sparkles,
-  Trash2,
-  X,
-  Shrink,
-} from 'lucide-react'
+import { BrainCircuit, Check, ChevronRight, CircleGauge, Edit3, Loader2, Pin, Plus, Search, Trash2, X, Shrink } from 'lucide-react'
 import { toast } from 'sonner'
+import { Meter } from '@/components/flawik/meter'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -166,12 +153,9 @@ export default function MemoryPage() {
     <div className="mx-auto w-full min-w-0 max-w-6xl pb-14 animate-fade-in">
       <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase text-primary">
-            <BrainCircuit className="h-4 w-4" /> Semantic memory
-          </div>
           <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">What your agents know about you</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Review the durable preferences and context used to personalize future conversations.
+            Agents use these facts and preferences in your chats. Edit or delete anything that is wrong.
           </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 self-start sm:w-auto sm:self-auto">
@@ -187,21 +171,10 @@ export default function MemoryPage() {
       <div className="grid gap-8 pt-7 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="space-y-7 lg:sticky lg:top-0 lg:self-start">
           <section>
-            <p className="mb-3 text-xs font-semibold uppercase text-muted-foreground">Profile signal</p>
-            <div className="flex items-center gap-4">
-              <div
-                className="grid h-16 w-16 shrink-0 place-items-center rounded-full"
-                style={{ background: `conic-gradient(#f54e00 ${data?.profile.completeness ?? 0}%, #e6e5e0 0)` }}
-              >
-                <div className="grid h-12 w-12 place-items-center rounded-full bg-background">
-                  <span className="text-sm font-semibold">{data?.profile.completeness ?? 0}%</span>
-                </div>
-              </div>
-              <div>
-                <p className="text-2xl font-medium">{data?.profile.memoryCount ?? 0}</p>
-                <p className="text-xs text-muted-foreground">active memories</p>
-              </div>
-            </div>
+            <p className="mb-3 text-sm text-foreground">
+              <span className="font-semibold tabular-nums">{data?.profile.memoryCount ?? 0}</span> {data?.profile.memoryCount === 1 ? 'memory' : 'memories'} in use
+            </p>
+            <Meter value={data?.profile.completeness ?? 0} label="Profile filled in" showLabel />
           </section>
 
           <nav aria-label="Memory categories" className="space-y-1">
@@ -245,10 +218,8 @@ export default function MemoryPage() {
 
         <main className="min-w-0">
           {data?.profile.summary.length ? (
-            <section className="mb-8 border-l-2 border-primary pl-5">
-              <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-foreground">
-                <Sparkles className="h-4 w-4 text-primary" /> Persona snapshot
-              </div>
+            <section className="mb-8 rounded-xl border border-border bg-card p-5">
+              <h2 className="mb-1.5 text-sm font-semibold text-foreground">In short</h2>
               <p className="max-w-3xl text-base leading-7 text-foreground">
                 {data.profile.summary.slice(0, 3).join(' ')}
               </p>

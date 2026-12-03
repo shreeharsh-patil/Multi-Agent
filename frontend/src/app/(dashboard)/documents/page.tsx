@@ -1,15 +1,23 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { toast } from 'sonner'
+import { Download, ExternalLink, FileText, FolderPlus, HardDrive, Loader2, Share2, Trash2 } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DataTable, type DataColumn } from '@/components/flawik/data-table'
+import { Dropzone, UploadList, type UploadItem } from '@/components/flawik/dropzone'
+import { EmptyState } from '@/components/flawik/empty-state'
+import { RelativeTime } from '@/components/flawik/relative-time'
+import { StatusBadge } from '@/components/flawik/status-badge'
+import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { FileText, Upload, Trash2, Loader2, HardDrive, FolderOpen, Plus, Share2, ExternalLink } from 'lucide-react'
 import { api, mkheaders } from '@/lib/api'
-import { cn, formatBytes, formatDate } from '@/lib/utils'
+import { parseServerDate } from '@/lib/dates'
 import { downloadSecureFile } from '@/lib/download'
+import { formatBytes } from '@/lib/utils'
+
+const ACCEPTED = ['.pdf', '.docx', '.pptx', '.txt', '.md', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'] as const
 
 interface Document {
   id: string
@@ -38,8 +46,11 @@ export default function DocumentsPage() {
   const refreshToken = (session as any)?.refreshToken || ''
   const [documents, setDocuments] = useState<Document[]>([])
   const [loading, setLoading] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const [uploadProgress, setUploadProgress] = useState<number>(0)
+  const [uploads, setUploads] = useState<UploadItem[]>([])
+  const uploadFiles = useRef(new Map<string, File>())
+  const uploadQueue = useRef(Promise.resolve())
+  const [pendingDelete, setPendingDelete] = useState<Document[]>([])
+  const [deleting, setDeleting] = useState(false)
   const [importingFromDrive, setImportingFromDrive] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
@@ -99,7 +110,7 @@ export default function DocumentsPage() {
     if (!documentId || !documents.some((document) => document.id === documentId)) return
     setHighlightedDocumentId(documentId)
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById(`document-${documentId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      document.getElementById(`row-${documentId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     })
     const timer = window.setTimeout(() => setHighlightedDocumentId(null), 2600)
     return () => {
@@ -127,44 +138,57 @@ export default function DocumentsPage() {
     window.setTimeout(() => setInviteCopied(false), 2200)
   }
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+  const workspaceForUpload = selectedWorkspace === 'all' || selectedWorkspace === 'unfiled' ? undefined : selectedWorkspace
+
+  const patchUpload = (id: string, patch: Partial<UploadItem>) =>
+    setUploads((previous) => previous.map((item) => (item.id === id ? { ...item, ...patch } : item)))
+
+  const runUpload = async (id: string) => {
+    const file = uploadFiles.current.get(id)
     if (!file) return
-    setUploading(true)
-    setUploadProgress(0)
-    setError(null)
+    patchUpload(id, { status: 'uploading', progress: 0, error: undefined })
     try {
-      const res = await api.documents.upload(file, 'default', setUploadProgress, selectedWorkspace === 'all' ? undefined : selectedWorkspace, accessToken, refreshToken)
-      if (res.success) {
-        await fetchDocuments()
-      } else {
-        setError(res.error || 'Upload failed')
-      }
+      const res = await api.documents.upload(file, 'default', (progress) => patchUpload(id, { progress }), workspaceForUpload, accessToken, refreshToken)
+      if (!res.success) throw new Error(res.error || 'Upload failed')
+      patchUpload(id, { status: 'done', progress: 100 })
+      uploadFiles.current.delete(id)
+      await Promise.all([fetchDocuments(), fetchStorage()])
     } catch (e) {
-      setError('Upload failed')
-    } finally {
-      setUploading(false)
+      patchUpload(id, { status: 'failed', error: e instanceof Error ? e.message : 'Upload failed' })
     }
   }
 
-  const [successAlert, setSuccessAlert] = useState<string | null>(null)
+  // One at a time: reading a file is the slow part and happens on the server.
+  const enqueue = (id: string) => {
+    uploadQueue.current = uploadQueue.current.then(() => runUpload(id))
+  }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Delete this document?')) return
-    setError(null)
-    setSuccessAlert(null)
-    try {
-      const res = await api.documents.delete(id)
-      if (res.success) {
-        setDocuments((prev) => prev.filter((d) => d.id !== id))
-        setSuccessAlert('Document successfully deleted')
-        window.setTimeout(() => setSuccessAlert(null), 4000)
-      } else {
-        setError(res.error || 'Could not delete document')
-      }
-    } catch (e) {
-      setError('Could not delete document. Ensure the backend is connected.')
+  const addFiles = (files: File[]) => {
+    const items = files.map((file) => ({ id: crypto.randomUUID(), name: file.name, size: file.size, progress: 0, status: 'waiting' as const }))
+    items.forEach((item, index) => uploadFiles.current.set(item.id, files[index]!))
+    setUploads((previous) => [...items, ...previous.filter((item) => item.status !== 'done')])
+    items.forEach((item) => enqueue(item.id))
+  }
+
+  const dismissUpload = (id: string) => {
+    uploadFiles.current.delete(id)
+    setUploads((previous) => previous.filter((item) => item.id !== id))
+  }
+
+  const confirmDelete = async () => {
+    setDeleting(true)
+    const removed = new Set<string>()
+    for (const doc of pendingDelete) {
+      const res = await api.documents.delete(doc.id).catch(() => null)
+      if (res?.success) removed.add(doc.id)
     }
+    const failed = pendingDelete.length - removed.size
+    setDocuments((previous) => previous.filter((doc) => !removed.has(doc.id)))
+    setDeleting(false)
+    setPendingDelete([])
+    void fetchStorage()
+    if (removed.size) toast.success(removed.size === 1 ? 'File deleted' : `${removed.size} files deleted`)
+    if (failed) toast.error(failed === 1 ? 'One file could not be deleted' : `${failed} files could not be deleted`)
   }
 
   const moveDocument = async (id: string, workspaceId: string) => {
@@ -212,7 +236,7 @@ export default function DocumentsPage() {
               file,
               'default',
               undefined,
-              selectedWorkspace === 'all' ? undefined : selectedWorkspace,
+              workspaceForUpload,
               accessToken,
               refreshToken,
             )
@@ -221,7 +245,7 @@ export default function DocumentsPage() {
         }
         await fetchDocuments()
         if (imported > 0) {
-          alert(`Imported ${imported} file(s) from Google Drive`)
+          toast.success(`Imported ${imported} ${imported === 1 ? 'file' : 'files'} from Google Drive`)
         } else {
           setError('No importable files found in Drive')
         }
@@ -237,298 +261,198 @@ export default function DocumentsPage() {
 
   const totalSize = documents.reduce((sum, d) => sum + d.fileSize, 0)
 
+  const columns = useMemo<DataColumn<Document>[]>(() => [
+    {
+      key: 'name',
+      header: 'Name',
+      sortValue: (doc) => doc.fileName,
+      cell: (doc) => (
+        <button
+          type="button"
+          onClick={() => downloadSecureFile(api.documents.downloadUrl(doc.id), doc.fileName)}
+          className="block w-full min-w-0 rounded text-left"
+        >
+          <span className="block truncate font-medium text-foreground group-hover:underline">{doc.fileName}</span>
+          <span className="block truncate text-[13px] text-muted-foreground">
+            {doc.fileType.toUpperCase()}
+            {doc.ocrPages ? `, ${doc.ocrPages} scanned ${doc.ocrPages === 1 ? 'page' : 'pages'} read` : ''}
+          </span>
+        </button>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      className: 'hidden w-36 sm:table-cell',
+      sortValue: (doc) => doc.status,
+      cell: (doc) => doc.status === 'ready'
+        ? <StatusBadge tone="ok">Ready</StatusBadge>
+        : doc.status === 'processing'
+          ? <StatusBadge tone="busy">Reading</StatusBadge>
+          : <StatusBadge tone="error">Failed</StatusBadge>,
+    },
+    {
+      key: 'size',
+      header: 'Size',
+      className: 'hidden w-28 md:table-cell',
+      sortValue: (doc) => doc.fileSize,
+      cell: (doc) => <span className="text-[13px] tabular-nums text-muted-foreground">{formatBytes(doc.fileSize)}</span>,
+    },
+    {
+      key: 'added',
+      header: 'Added',
+      className: 'hidden w-36 md:table-cell',
+      sortValue: (doc) => parseServerDate(doc.createdAt)?.getTime() ?? 0,
+      cell: (doc) => <RelativeTime value={doc.createdAt} />,
+    },
+    {
+      key: 'workspace',
+      header: 'Workspace',
+      className: 'hidden w-44 lg:table-cell',
+      cell: (doc) => (
+        <select
+          value={doc.workspaceId || 'unfiled'}
+          onChange={(e) => moveDocument(doc.id, e.target.value)}
+          aria-label={`Workspace for ${doc.fileName}`}
+          className="h-8 w-full rounded-md border border-border bg-card px-2 text-[13px] text-foreground"
+        >
+          <option value="unfiled">None</option>
+          {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+        </select>
+      ),
+    },
+    // moveDocument only reads the current workspace filter, which refetches the rows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [workspaces, selectedWorkspace])
+
+  const isWorkspace = selectedWorkspace !== 'all' && selectedWorkspace !== 'unfiled'
+
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-background animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Documents</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {documents.length} document{documents.length !== 1 ? 's' : ''} · {formatBytes(totalSize)} total
-          </p>
-        </div>
-        <div className="flex w-full flex-wrap gap-3 sm:w-auto">
-          <Button
-            variant="outline"
-            className="gap-2 shadow-sm"
-            onClick={handleImportFromDrive}
-            disabled={importingFromDrive || !accessToken}
-          >
-            {importingFromDrive ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <HardDrive className="h-4 w-4" />
-            )}
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5">
+      <PageHeader
+        title="Library"
+        description="Files your agents can search, quote and look at."
+        actions={
+          <Button variant="outline" className="gap-2" onClick={handleImportFromDrive} disabled={importingFromDrive || !accessToken}>
+            {importingFromDrive ? <Loader2 className="h-4 w-4 animate-spin" /> : <HardDrive className="h-4 w-4" />}
             Import from Drive
           </Button>
-          <label>
-            <input
-              type="file"
-              accept=".pdf,.docx,.pptx,.txt,.md,.png,.jpg,.jpeg,.gif,.webp,.svg"
-              className="hidden"
-              onChange={handleUpload}
-              disabled={uploading}
-            />
-            <Button className="gap-2 shadow-sm cursor-pointer" disabled={uploading} asChild>
-              <span>
-                {uploading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Upload className="h-4 w-4" />
-                )}
-                {uploading ? `Uploading ${uploadProgress}%` : 'Upload'}
-              </span>
-            </Button>
-          </label>
-        </div>
-      </div>
+        }
+      />
 
-      {uploading && (
-        <div className="bg-card border border-border rounded-[8px] p-4 space-y-3 shadow-xs animate-in fade-in slide-in-from-top-2 duration-300">
-          <div className="flex justify-between items-center text-sm">
-            <div className="flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              <span className="font-medium text-foreground">Uploading your document...</span>
-            </div>
-            <span className="font-semibold text-primary">{uploadProgress}%</span>
-          </div>
-          <div className="w-full bg-secondary h-2.5 rounded-full overflow-hidden border border-border">
-            <div 
-              className="bg-primary h-full transition-all duration-300 ease-out" 
-              style={{ width: `${uploadProgress}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {successAlert && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-sm px-4 py-3 rounded-[8px] flex items-center justify-between animate-in fade-in duration-200">
-          <span className="font-medium">{successAlert}</span>
-          <Button variant="ghost" size="sm" className="h-6 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20" onClick={() => setSuccessAlert(null)}>
-            Dismiss
-          </Button>
-        </div>
-      )}
+      <Dropzone
+        accept={ACCEPTED}
+        multiple
+        title="Drop files here, or choose them"
+        hint="PDF, Word, PowerPoint, text, Markdown and images, up to 50 MB each"
+        onFiles={addFiles}
+        onRejected={(names) => toast.error(`${names.join(', ')}: this file type is not supported`)}
+      />
+      <UploadList items={uploads} onRetry={enqueue} onDismiss={dismissUpload} />
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-[8px]">
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
           {error}
-          <Button variant="link" size="sm" className="ml-2 text-red-700 underline" onClick={() => setError(null)}>
-            Dismiss
-          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setError(null)}>Dismiss</Button>
         </div>
       )}
 
-      <Card className="shadow-xs">
-        <CardContent className="flex flex-col gap-4 p-5 md:flex-row md:items-center">
-          <div className="flex items-center gap-3 md:flex-1">
-            <div className="rounded-[8px] bg-secondary p-2 text-primary border border-border shadow-none">
-              <FolderOpen className="h-4.5 w-4.5 stroke-[1.5]" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-foreground">Scope Knowledge</p>
-              <p className="text-xs text-muted-foreground">Organize documents into dedicated RAG search scopes.</p>
-            </div>
-          </div>
-          <select 
-            value={selectedWorkspace} 
-            onChange={(e) => setSelectedWorkspace(e.target.value)} 
-            className="h-10 w-full min-w-0 rounded-[8px] border border-border bg-card px-3 text-base text-[#26251e] shadow-sm focus:border-primary focus:outline-none cursor-pointer sm:text-xs md:w-56"
+      <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2">
+          <select
+            value={selectedWorkspace}
+            onChange={(e) => setSelectedWorkspace(e.target.value)}
+            aria-label="Workspace"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base text-foreground sm:w-56 sm:flex-none sm:text-sm"
           >
-            <option value="all">All workspaces</option>
-            <option value="unfiled">Unfiled documents</option>
+            <option value="all">All files</option>
+            <option value="unfiled">Not in a workspace</option>
             {workspaces.map((workspace) => (
-              <option key={workspace.id} value={workspace.id}>
-                {workspace.name} ({workspace.documentCount})
-              </option>
+              <option key={workspace.id} value={workspace.id}>{workspace.name} ({workspace.documentCount})</option>
             ))}
           </select>
-          <div className="flex w-full min-w-0 flex-wrap gap-2 md:w-auto">
-            <input 
-              value={newWorkspaceName} 
-              onChange={(e) => setNewWorkspaceName(e.target.value)} 
-              onKeyDown={(e) => e.key === 'Enter' && createWorkspace()} 
-              placeholder="New scope..." 
-              className="h-10 min-w-0 flex-1 rounded-[8px] border border-border bg-card px-3 text-base text-[#26251e] shadow-sm placeholder:text-muted-foreground focus:border-primary focus:outline-none sm:min-w-36 sm:text-xs"
-            />
-            <Button variant="outline" size="sm" onClick={createWorkspace} disabled={creatingWorkspace || !newWorkspaceName.trim()} className="gap-1 h-10 px-3 text-xs rounded-[8px]">
-              <Plus className="h-3.5 w-3.5" /> Create
+          {isWorkspace && (
+            <Button variant="outline" size="sm" onClick={copyWorkspaceInvite} className="h-9 gap-1.5">
+              <Share2 className="h-4 w-4" /> {inviteCopied ? 'Link copied' : 'Share'}
             </Button>
-            <Button variant="outline" size="sm" onClick={copyWorkspaceInvite} disabled={selectedWorkspace === 'all' || selectedWorkspace === 'unfiled'} className="gap-1 h-10 px-3 text-xs rounded-[8px]">
-              <Share2 className="h-3.5 w-3.5" /> {inviteCopied ? 'Copied' : 'Invite'}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="shadow-xs">
-        <CardHeader>
-          <CardTitle className="font-sans font-normal tracking-[-0.02em] text-lg">All Documents</CardTitle>
-          <CardDescription className="text-muted-foreground">
-            {documents.length === 0
-              ? 'No documents uploaded yet'
-              : `${documents.filter((d) => d.status === 'ready').length} ready · ${documents.filter((d) => d.status === 'processing').length} processing`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <Loader2 className="h-8 w-8 animate-spin mx-auto mb-3 text-primary" />
-              <p>Loading documents...</p>
-            </div>
-          ) : documents.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <FileText className="h-12 w-12 mx-auto mb-3 opacity-40 text-primary" />
-              <p className="font-sans font-normal text-lg text-foreground">No documents uploaded</p>
-              <p className="text-sm mt-1">Upload PDF, DOCX, PPTX, TXT, or Markdown files</p>
-              <label>
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.pptx,.txt,.md"
-                  className="hidden"
-                  onChange={handleUpload}
-                  disabled={uploading}
-                />
-                <Button variant="outline" className="mt-4 gap-2 cursor-pointer shadow-sm" disabled={uploading} asChild>
-                  <span>
-                    {uploading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Upload className="h-4 w-4" />
-                    )}
-                    {uploading ? `Uploading ${uploadProgress}%` : 'Upload your first document'}
-                  </span>
-                </Button>
-              </label>
-            </div>
-          ) : (
-            <ScrollArea className="h-[400px]">
-              <div className="space-y-2">
-                {documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    id={`document-${doc.id}`}
-                    className={cn(
-                      'group flex min-w-0 flex-col items-stretch gap-3 rounded-[8px] border bg-secondary p-3 shadow-xs transition-colors hover:bg-secondary/70 sm:flex-row sm:items-center sm:gap-4',
-                      highlightedDocumentId === doc.id ? 'border-primary ring-2 ring-primary/15' : 'border-border',
-                    )}
-                  >
-                    <div className="hidden rounded-[8px] border border-border bg-card p-2 text-primary sm:block">
-                      <FileText className="h-5 w-5" />
-                    </div>
-                    <div className="flex-1 min-w-0 cursor-pointer" onClick={() => downloadSecureFile(api.documents.downloadUrl(doc.id), doc.fileName)}>
-                      <p className="font-medium text-sm text-foreground truncate">{doc.fileName}</p>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        <span className="font-mono">{doc.fileType.toUpperCase()}</span>
-                        <span>{formatBytes(doc.fileSize)}</span>
-                        <span>{formatDate(doc.createdAt)}</span>
-                        {doc.chunks > 0 && <span>{doc.chunks} chunks</span>}
-                        {doc.ocrPages ? <span className="text-primary font-medium">{doc.ocrPages} OCR page{doc.ocrPages !== 1 ? 's' : ''}</span> : null}
-                      </div>
-                    </div>
-                    <Badge
-                      className="w-fit shrink-0 rounded-full border px-2.5 py-0.5"
-                      variant={
-                        doc.status === 'ready'
-                          ? 'success'
-                          : doc.status === 'processing'
-                            ? 'secondary'
-                            : 'destructive'
-                      }
-                    >
-                      {doc.status === 'processing' && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
-                      {doc.status}
-                    </Badge>
-                    <div className="flex min-w-0 flex-wrap items-center gap-1 sm:contents">
-                    {doc.driveWebViewLink && (
-                      <a
-                        href={doc.driveWebViewLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Open in Google Drive"
-                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium border border-[#1f8a65]/30 bg-[#1f8a65]/5 text-[#1f8a65] hover:bg-[#1f8a65]/10 hover:border-[#1f8a65]/50 transition-all shrink-0"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        Drive
-                      </a>
-                    )}
-                    <select 
-                      value={doc.workspaceId || 'unfiled'} 
-                      onChange={(e) => moveDocument(doc.id, e.target.value)} 
-                      className="hidden h-8 max-w-36 rounded-[8px] border border-border bg-card px-2 text-xs text-foreground sm:block focus:outline-none focus:border-primary cursor-pointer"
-                    >
-                      <option value="unfiled">Unfiled</option>
-                      {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-                    </select>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => downloadSecureFile(api.documents.downloadUrl(doc.id), doc.fileName)}
-                      className="h-10 w-10 rounded-[8px] text-muted-foreground opacity-100 transition-opacity hover:bg-secondary/70 hover:text-foreground md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-                      aria-label={`Download ${doc.fileName}`}
-                      title="Download File"
-                    >
-                      <FileText className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleDelete(doc.id)}
-                      className="h-10 w-10 rounded-[8px] text-[#c64545] opacity-100 transition-opacity hover:bg-[#c64545]/10 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-                      aria-label={`Delete ${doc.fileName}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </ScrollArea>
           )}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-6 md:grid-cols-3">
-        <Card className="shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-sans font-normal tracking-[-0.02em] text-foreground">Supported Formats</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2 text-xs text-muted-foreground leading-relaxed">
-              <p className="font-mono text-[#26251e]">PDF · DOCX · PPTX · TXT · MD</p>
-              <p>Maximum file size: 50 MB</p>
-              <p>All documents are processed and indexed for RAG</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-sans font-normal tracking-[-0.02em] text-foreground">Storage</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Used</span>
-                <span className="font-semibold text-foreground">{storageUsed !== null ? formatBytes(storageUsed) : formatBytes(totalSize)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Documents</span>
-                <span className="font-semibold text-foreground">{documents.length} file{documents.length !== 1 ? 's' : ''}</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-sans font-normal tracking-[-0.02em] text-foreground">Processing Queue</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2 text-xs text-muted-foreground leading-relaxed">
-              <p>{documents.filter((d) => d.status === 'processing').length} documents processing</p>
-              <p>0 documents in queue</p>
-            </div>
-          </CardContent>
-        </Card>
+        </div>
+        <form
+          className="flex min-w-0 items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void createWorkspace()
+          }}
+        >
+          <input
+            value={newWorkspaceName}
+            onChange={(e) => setNewWorkspaceName(e.target.value)}
+            placeholder="New workspace name"
+            aria-label="New workspace name"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none sm:w-52 sm:flex-none sm:text-sm"
+          />
+          <Button type="submit" variant="outline" size="sm" disabled={creatingWorkspace || !newWorkspaceName.trim()} className="h-9 gap-1.5">
+            <FolderPlus className="h-4 w-4" /> Create
+          </Button>
+        </form>
       </div>
+
+      {!loading && documents.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title={isWorkspace ? 'This workspace is empty' : 'No files yet'}
+          description="Upload a file above, then ask about it in chat."
+        />
+      ) : (
+        <>
+          <DataTable
+            rows={documents}
+            columns={columns}
+            rowId={(doc) => doc.id}
+            rowLabel={(doc) => doc.fileName}
+            searchLabel="Search files by name"
+            initialSort={{ key: 'added', direction: 'desc' }}
+            loading={loading}
+            highlightedId={highlightedDocumentId}
+            bulkActions={(rows) => (
+              <Button size="sm" variant="destructive" className="h-9 gap-1.5" onClick={() => setPendingDelete(rows)}>
+                <Trash2 className="h-4 w-4" /> Delete
+              </Button>
+            )}
+            rowActions={(doc) => (
+              <>
+                {doc.driveWebViewLink && (
+                  <a href={doc.driveWebViewLink} target="_blank" rel="noopener noreferrer" aria-label={`Open ${doc.fileName} in Google Drive`} title="Open in Google Drive" className="grid h-9 w-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                )}
+                <button type="button" onClick={() => downloadSecureFile(api.documents.downloadUrl(doc.id), doc.fileName)} aria-label={`Download ${doc.fileName}`} title="Download" className="hidden h-9 w-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:grid">
+                  <Download className="h-4 w-4" />
+                </button>
+                <button type="button" onClick={() => setPendingDelete([doc])} aria-label={`Delete ${doc.fileName}`} title="Delete" className="grid h-9 w-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </>
+            )}
+          />
+          {!loading && (
+            <p className="text-[13px] text-muted-foreground">
+              {documents.length} {documents.length === 1 ? 'file' : 'files'} shown. {formatBytes(storageUsed ?? totalSize)} stored in total.
+            </p>
+          )}
+        </>
+      )}
+
+      <ConfirmDialog
+        open={pendingDelete.length > 0}
+        onOpenChange={(open) => !open && !deleting && setPendingDelete([])}
+        title={pendingDelete.length === 1 ? 'Delete this file?' : `Delete ${pendingDelete.length} files?`}
+        description={`${pendingDelete.slice(0, 3).map((doc) => doc.fileName).join(', ')}${pendingDelete.length > 3 ? ` and ${pendingDelete.length - 3} more` : ''} will be removed, and agents will no longer be able to use ${pendingDelete.length === 1 ? 'it' : 'them'}.`}
+        confirmLabel="Delete"
+        destructive
+        loading={deleting}
+        onConfirm={confirmDelete}
+      />
     </div>
   )
 }

@@ -46,7 +46,7 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({ content, 
       </tr>
     ),
     th: ({ children }: any) => (
-      <th className="whitespace-normal break-words px-3 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground bg-muted/40 border-r border-border/30 last:border-r-0 [overflow-wrap:anywhere] sm:px-4">
+      <th className="whitespace-normal break-words px-3 py-3 text-[13px] font-semibold text-foreground bg-muted/40 border-r border-border/30 last:border-r-0 [overflow-wrap:anywhere] sm:px-4">
         {children}
       </th>
     ),

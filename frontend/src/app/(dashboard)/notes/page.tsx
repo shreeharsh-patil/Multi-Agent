@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -15,21 +16,7 @@ import rehypeKatex from 'rehype-katex'
 import { preprocessLaTeX } from '@/lib/latex'
 import * as Y from 'yjs'
 import { getAccessToken } from '@/lib/auth-store'
-import {
-  StickyNote,
-  Plus,
-  Sparkles,
-  Loader2,
-  Download,
-  FileText,
-  File,
-  FileDown,
-  Trash2,
-  Edit3,
-  X,
-  Save,
-  Search,
-} from 'lucide-react'
+import { StickyNote, Plus, Loader2, Download, FileText, File, FileDown, Trash2, Edit3, X, Save, Search } from 'lucide-react'
 import { api } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { MermaidWorkspace } from '@/components/mermaid-workspace'
@@ -416,8 +403,8 @@ export default function NotesPage() {
     }
   }
 
+  const [deleteId, setDeleteId] = useState<string | null>(null)
   const handleDelete = async (id: string) => {
-    if (!confirm('Delete this note?')) return
     try {
       const res = await api.notes.delete(id)
       if (!res.success) {
@@ -536,10 +523,10 @@ export default function NotesPage() {
               onChange={(e) => setSelectedWorkspace(e.target.value)}
               className="text-xs bg-background border border-border rounded-[8px] px-3 py-1.5 focus:ring-1 focus:ring-primary focus:outline-none cursor-pointer font-medium hover:bg-secondary/40 transition-colors"
             >
-              <option value="personal">👤 Personal Notes</option>
+              <option value="personal">Personal notes</option>
               {workspaces.map((w) => (
                 <option key={w.id} value={w.id}>
-                  📁 {w.name}
+                  {w.name}
                 </option>
               ))}
             </select>
@@ -620,7 +607,7 @@ export default function NotesPage() {
                         aria-label={`Delete ${note.title}`}
                         onClick={(e) => {
                           e.stopPropagation()
-                          handleDelete(note.id)
+                          setDeleteId(note.id)
                         }}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -659,9 +646,9 @@ export default function NotesPage() {
                 <Card className="shadow-xs">
                   <CardContent className="p-4">
                     <div className="flex items-center justify-between mb-3 text-muted-foreground">
-                      <h3 className="font-semibold text-xs flex items-center gap-2 uppercase tracking-wider">
+                      <h3 className="text-sm font-semibold flex items-center gap-2 text-foreground">
                         <Download className="h-4 w-4 text-primary" />
-                        Publication Document Export
+                        Export
                       </h3>
                       <div className="flex items-center gap-2 mt-2 sm:mt-0">
                         <span className="text-xs text-muted-foreground">Scope:</span>
@@ -742,7 +729,7 @@ export default function NotesPage() {
                       {/* Presence Indicator */}
                       {syncStatus === 'connected' && (
                         <div className="flex items-center gap-1.5 ml-2">
-                          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="Connected to collaboration room" />
+                          <span className="h-2 w-2 rounded-full bg-emerald-500" title="Connected to collaboration room" />
                           <span className="text-xs text-muted-foreground mr-1 font-mono">Syncing</span>
                           {collaborators.map((c) => (
                             <Badge 
@@ -833,8 +820,7 @@ export default function NotesPage() {
                             onClick={handleGenerateWithAI}
                             disabled={saving}
                           >
-                            <Sparkles className="h-3.5 w-3.5" />
-                            Generate AI Notes
+                            Write with AI
                           </Button>
                         </div>
                       </div>
@@ -879,6 +865,19 @@ export default function NotesPage() {
           )}
         </div>
       </div>
+      <ConfirmDialog
+        open={deleteId !== null}
+        onOpenChange={(open) => !open && setDeleteId(null)}
+        title="Delete this note?"
+        description="This cannot be undone."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={async () => {
+          const id = deleteId
+          setDeleteId(null)
+          if (id) await handleDelete(id)
+        }}
+      />
     </div>
   )
 }

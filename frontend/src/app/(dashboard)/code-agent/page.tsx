@@ -1,8 +1,9 @@
 "use client";
 
+import { StatusBadge } from "@/components/flawik/status-badge";
 import { PageHeader } from '@/components/page-header'
 import { useState, useRef } from "react";
-import { FileCode, Sparkles, Play, RefreshCw, Loader2, TerminalSquare, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
+import { FileCode, Play, RefreshCw, TerminalSquare, AlertTriangle, XCircle } from "lucide-react";
 import { MarkdownRenderer } from "@/components/markdown-renderer";
 import { getAccessToken } from "@/lib/auth-store";
 
@@ -173,8 +174,6 @@ export default function CodeAgentPage() {
         />
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-            <span>Sandboxed execution — writes, runs, and self-corrects</span>
             <select
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
@@ -211,11 +210,8 @@ export default function CodeAgentPage() {
       {/* Plan */}
       {plan && (
         <div className="bg-card border rounded-xl p-4 shadow-sm">
-          <div className="flex items-center gap-2 mb-2">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            <h3 className="text-sm font-semibold text-foreground">Approach</h3>
-          </div>
-          <p className="text-xs text-foreground/80 whitespace-pre-wrap">{plan}</p>
+          <h3 className="mb-2 text-sm font-semibold text-foreground">Approach</h3>
+          <p className="text-sm text-foreground/80 whitespace-pre-wrap">{plan}</p>
         </div>
       )}
 
@@ -229,29 +225,14 @@ export default function CodeAgentPage() {
               <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-muted/30">
                 <div className="flex items-center gap-2">
                   <FileCode className="w-4 h-4 text-primary" />
-                  <span className="text-xs font-semibold text-foreground uppercase tracking-wider">
-                    Iteration {run.iteration} — {run.language}
+                  <span className="text-sm font-medium text-foreground">
+                    Attempt {run.iteration}, {run.language}
                   </span>
                 </div>
                 {run.exitCode !== null && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-md ${
-                      succeeded
-                        ? "bg-emerald-500/10 text-emerald-600"
-                        : failed
-                          ? "bg-red-500/10 text-red-600"
-                          : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {succeeded ? (
-                      <CheckCircle2 className="w-3 h-3" />
-                    ) : failed ? (
-                      <XCircle className="w-3 h-3" />
-                    ) : (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    )}
-                    {succeeded ? `Exit 0` : failed ? `Exit ${run.exitCode}` : "Running…"}
-                  </span>
+                  <StatusBadge tone={succeeded ? "ok" : failed ? "error" : "busy"}>
+                    {succeeded ? "Ran without errors" : failed ? `Failed with exit code ${run.exitCode}` : "Running"}
+                  </StatusBadge>
                 )}
               </div>
               {run.description && (
@@ -266,7 +247,7 @@ export default function CodeAgentPage() {
               <div className="bg-[#0f1115] border rounded-xl shadow-sm overflow-hidden">
                 <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/10">
                   <TerminalSquare className="w-4 h-4 text-emerald-400" />
-                  <span className="text-xs font-semibold text-white/80 uppercase tracking-wider">
+                  <span className="text-xs font-semibold text-white/80">
                     Output
                   </span>
                 </div>
@@ -318,11 +299,8 @@ export default function CodeAgentPage() {
 
       {/* Final explanation */}
       {finalExplanation && (
-        <div className="w-full min-w-0 max-w-full space-y-4 rounded-xl border-2 border-emerald-500/30 bg-card p-4 shadow-lg sm:p-6">
-          <div className="flex items-center gap-2 border-b pb-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-            <h2 className="text-lg font-bold text-foreground">Solution Summary</h2>
-          </div>
+        <div className="w-full min-w-0 max-w-full space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
+          <h2 className="text-lg font-semibold text-foreground">Summary</h2>
           <MarkdownRenderer content={finalExplanation} />
         </div>
       )}

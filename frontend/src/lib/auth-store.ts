@@ -25,3 +25,26 @@ export function clearAccessToken(): void {
 export function isAuthenticated(): boolean {
   return !!getAccessToken()
 }
+
+/** True when the server refused the token, as opposed to being slow or unreachable. */
+export function isRejectedToken(status?: number): boolean {
+  return status === 401 || status === 404
+}
+
+const SETTLED_EVENT = "backend-auth-settled"
+let settled = false
+
+/** Called once the first attempt to connect to the backend has ended, well or badly. */
+export function markAuthSettled(): void {
+  settled = true
+  window.dispatchEvent(new Event(SETTLED_EVENT))
+}
+
+export function isAuthReady(): boolean {
+  return settled || isAuthenticated()
+}
+
+export function subscribeToAuth(listener: () => void): () => void {
+  window.addEventListener(SETTLED_EVENT, listener)
+  return () => window.removeEventListener(SETTLED_EVENT, listener)
+}

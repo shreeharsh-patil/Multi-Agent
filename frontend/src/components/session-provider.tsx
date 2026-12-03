@@ -1,9 +1,11 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { SessionProvider as NextAuthSessionProvider, useSession } from 'next-auth/react'
+import { usePathname } from 'next/navigation'
+import { SessionProvider as NextAuthSessionProvider, signIn, useSession } from 'next-auth/react'
+import { toast } from 'sonner'
 import { api } from '@/lib/api'
-import { clearAccessToken, getAccessToken, setAccessToken } from '@/lib/auth-store'
+import { getAccessToken, isRejectedToken, markAuthSettled, setAccessToken } from '@/lib/auth-store'
 import type { ReactNode } from 'react'
 
 /**
@@ -12,57 +14,60 @@ import type { ReactNode } from 'react'
  */
 function AuthTokenBridge() {
   const { data: session, status } = useSession()
-  const exchanged = useRef(false)
+  const pathname = usePathname()
+  const settled = useRef(false)
+  const running = useRef(false)
 
   useEffect(() => {
     if (status !== 'authenticated' || !session?.user?.email) return
-    if (exchanged.current) return
+    if (settled.current || running.current) return
 
-    const exchange = async () => {
-      try {
-        const res = await api.auth.login({
-          email: session.user.email!,
-          name: session.user.name ?? session.user.email!,
-          image: session.user.image ?? undefined,
-          google_id: (session.user as { id?: string }).id ?? undefined,
-          access_token: (session as any).accessToken ?? undefined,
-          refresh_token: (session as any).refreshToken ?? undefined,
+    const connect = async () => {
+      if (getAccessToken()) {
+        const me = await api.auth.getMe()
+        // Keep the token unless the server says it is bad. A server that is
+        // still waking up is not a reason to sign anyone out.
+        if (me.success || !isRejectedToken(me.status)) return me.success
+      }
+      const res = await api.auth.login({
+        email: session.user.email!,
+        name: session.user.name ?? session.user.email!,
+        image: session.user.image ?? undefined,
+        google_id: session.user.id,
+        access_token: session.accessToken,
+        refresh_token: session.refreshToken,
+      })
+      if (res.success && res.data?.access_token) {
+        setAccessToken(res.data.access_token)
+        return true
+      }
+      console.error('Backend authentication exchange failed', { error: res.error || 'No access token returned' })
+      if (res.status === 401 && pathname !== '/') {
+        toast.error('Your Google sign-in has expired', {
+          id: 'google-expired',
+          duration: Infinity,
+          action: { label: 'Sign in again', onClick: () => void signIn('google', { callbackUrl: pathname }) },
         })
-        if (res.success && res.data?.access_token) {
-          setAccessToken(res.data.access_token)
-          exchanged.current = true
-          window.dispatchEvent(new Event('refresh-conversations-list'))
-        } else {
-          console.error('Backend authentication exchange failed', { error: res.error || 'No access token returned' })
-        }
-      } catch (error) {
+      }
+      return false
+    }
+
+    running.current = true
+    connect()
+      .then((connected) => {
+        settled.current = connected
+        if (connected) window.dispatchEvent(new Event('refresh-conversations-list'))
+      })
+      .catch((error) => {
         console.error('Backend authentication exchange failed', {
           error: error instanceof Error ? error.message : 'Unknown authentication error',
         })
-      }
-    }
-
-    const existing = getAccessToken()
-    if (existing) {
-      // Validate persisted tokens so a deleted/stale backend user does not
-      // leave features such as Memory stuck on "User not found".
-      api.auth.getMe().then((res) => {
-        if (res.success) {
-          exchanged.current = true
-          window.dispatchEvent(new Event('refresh-conversations-list'))
-        } else {
-          clearAccessToken()
-          exchange()
-        }
-      }).catch(() => {
-        clearAccessToken()
-        exchange()
       })
-      return
-    }
-
-    exchange()
-  }, [status, session])
+      .finally(() => {
+        running.current = false
+        markAuthSettled()
+      })
+  }, [status, session, pathname])
 
   return null
 }

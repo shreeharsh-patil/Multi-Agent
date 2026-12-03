@@ -1,5 +1,8 @@
 'use client'
 
+import { FilterPills } from '@/components/flawik/filter-pills'
+import { EmptyState } from '@/components/flawik/empty-state'
+import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import Link from 'next/link'
 import { useState, useEffect } from 'react'
@@ -8,28 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import {
-  Bot,
-  Search,
-  Code2,
-  Globe,
-  PenTool,
-  Palette,
-  BarChart2,
-  Briefcase,
-  Brain,
-  Workflow,
-  ShieldCheck,
-  Loader2,
-  Plus,
-  Send,
-  X,
-  MessageSquare,
-  CheckCircle,
-  Terminal,
-  Zap,
-  Layers,
-} from 'lucide-react'
+import { Bot, Search, Code2, Globe, PenTool, Palette, BarChart2, Briefcase, Brain, Workflow, ShieldCheck, Loader2, Plus, Send, X, MessageSquare, CheckCircle, Terminal, Zap } from 'lucide-react'
 import { api } from '@/lib/api'
 
 const ALL_DEPARTMENTS = 'All Agents'
@@ -212,7 +194,7 @@ export default function AgentsPage() {
         setDraft({ name: '', description: '', icon: 'Bot', system_instruction: '', tools: [] })
       }
     } catch (err: any) {
-      alert(`Failed to save custom agent: ${err.message}`)
+      toast.error(`Could not save the agent: ${err.message}`)
     } finally {
       setSaving(false)
     }
@@ -244,42 +226,20 @@ export default function AgentsPage() {
           />
         </div>
 
-        {/* Department Tabs */}
-        <nav aria-label="Filter agents by department" className="scrollbar-none -mx-1 flex max-w-full flex-nowrap items-center gap-2 overflow-x-auto px-1 pb-2 [scrollbar-gutter:auto] [touch-action:pan-x] lg:mx-0 lg:flex-wrap lg:overflow-x-visible lg:px-0 lg:pb-0">
-          {DEPARTMENTS.map((dept) => {
-            const Icon = departmentIconMap[dept] || Layers
-            const isActive = activeDepartment === dept
-            const count =
-              dept === ALL_DEPARTMENTS
-                ? totalAgents
-                : dept === INTERNET_INTELLIGENCE_FILTER
+        <FilterPills
+          label="Department"
+          value={activeDepartment}
+          onChange={setActiveDepartment}
+          options={DEPARTMENTS.map((department) => ({
+            value: department,
+            label: department,
+            count: department === ALL_DEPARTMENTS
+              ? totalAgents
+              : department === INTERNET_INTELLIGENCE_FILTER
                 ? agents.filter(isInternetIntelligenceAgent).length
-                : agents.filter((a) => a.department && a.department.toLowerCase() === dept.toLowerCase()).length
-
-            return (
-              <button
-                key={dept}
-                onClick={() => setActiveDepartment(dept)}
-                aria-pressed={isActive}
-                className={`flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-medium transition-all lg:min-h-0 ${
-                  isActive
-                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
-                    : 'bg-card text-muted-foreground hover:text-foreground hover:bg-accent/50 border-border'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{dept}</span>
-                <span
-                  className={`ml-1 shrink-0 rounded-full px-1.5 py-0.5 text-xs ${
-                    isActive ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            )
-          })}
-        </nav>
+                : agents.filter((agent) => agent.department?.toLowerCase() === department.toLowerCase()).length,
+          }))}
+        />
       </div>
 
       {/* Agents Grid */}
@@ -293,11 +253,7 @@ export default function AgentsPage() {
           {error}
         </div>
       ) : filteredAgents.length === 0 ? (
-        <div className="text-center py-16 border rounded-xl border-dashed">
-          <Bot className="w-10 h-10 mx-auto text-muted-foreground mb-3 opacity-40" />
-          <h3 className="text-base font-semibold">No agents found</h3>
-          <p className="text-xs text-muted-foreground mt-1">Try another word or department.</p>
-        </div>
+        <EmptyState icon={Bot} title="No agents found" description="Try another word or department." />
       ) : (
         <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
           {filteredAgents.map((agent) => {
@@ -306,15 +262,15 @@ export default function AgentsPage() {
             return (
               <Card
                 key={agent.id}
-                className="group relative flex h-full w-full min-w-0 flex-col border-border transition-all hover:border-primary/40 hover:shadow-md"
+                className="group relative flex h-full w-full min-w-0 flex-col border-border shadow-none hover:border-foreground/25 hover:shadow-none"
               >
                 <CardHeader className="min-w-0 flex-1 pb-3">
                   <div className="flex min-w-0 items-start gap-3">
-                      <div className="shrink-0 rounded-lg border border-primary/20 bg-primary/10 p-2.5 text-primary transition-transform group-hover:scale-105">
+                      <div className="shrink-0 pt-0.5 text-muted-foreground">
                         <DeptIcon className="h-5 w-5" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <CardTitle className="break-words text-base font-semibold [word-break:normal] transition-colors group-hover:text-primary">
+                        <CardTitle className="break-words text-base font-semibold [word-break:normal] ">
                           {agent.name}
                         </CardTitle>
                         {agent.department && <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{agent.department}</p>}
@@ -375,7 +331,7 @@ export default function AgentsPage() {
 
       {/* Single Agent Test Playground Modal */}
       {testFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
           <div className="relative max-h-[calc(100dvh-1.5rem)] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-2xl sm:p-6">
             <button
               onClick={() => setTestFor(null)}
@@ -428,7 +384,7 @@ export default function AgentsPage() {
 
       {/* Create Custom Agent Modal */}
       {builderOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
           <div className="relative max-h-[calc(100dvh-1.5rem)] w-full max-w-md space-y-4 overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-2xl sm:p-6">
             <button
               onClick={() => setBuilderOpen(false)}

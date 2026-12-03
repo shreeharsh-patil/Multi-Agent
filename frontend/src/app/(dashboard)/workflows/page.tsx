@@ -201,8 +201,8 @@ const DAGNode = React.memo(function DAGNode({
         >
           {/* Status bar */}
           <div className="flex items-center justify-between px-2.5 pt-1.5 pb-1 border-b border-[#f0f0ea]">
-            <span className="font-mono text-[11px] font-bold uppercase text-[#78766f] tracking-wider">
-              {agentInfo?.id?.toUpperCase().slice(0, 8) ?? 'AGENT'}
+            <span className="truncate text-xs font-medium text-[#5f5d56]">
+              Step
             </span>
             <div className="flex items-center gap-1">
               {runStatus === 'running' && <Loader2 className="w-3 h-3 animate-spin text-[#1877a8]" />}
@@ -484,7 +484,7 @@ export default function WorkflowsPage() {
       }
       const nextId = result.id || savedId || null
       if (nextId && nextId !== savedId) setSavedId(nextId)
-      setSaveMsg('Saved ✓')
+      setSaveMsg('Saved')
       loadList()
       return nextId
     } catch (error) {
@@ -648,7 +648,7 @@ export default function WorkflowsPage() {
       <header className="z-20 flex shrink-0 items-center gap-3 overflow-x-auto border-b border-[#dcdcd6] bg-white px-3 py-2.5 sm:px-5 scrollbar-thin">
         <div className="flex items-center gap-2 mr-2">
           <Workflow className="w-4 h-4 text-[#1877a8]" />
-          <span className="font-mono text-xs font-bold uppercase text-[#1877a8] tracking-widest">Workflow Studio</span>
+          <span className="text-sm font-semibold text-[#26251e]">Workflow Studio</span>
         </div>
 
         <input
@@ -695,7 +695,7 @@ export default function WorkflowsPage() {
           <button onClick={() => setZoom(z => Math.min(2, z + 0.1))} className="flex h-11 w-11 items-center justify-center rounded border border-[#d8d8d2] transition-colors hover:bg-[#f7f7f4] sm:h-7 sm:w-7" aria-label="Zoom in">
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
-          <span className="font-mono text-xs text-[#77756e] w-10 text-center">{Math.round(zoom * 100)}%</span>
+          <span className="font-mono text-xs text-[#5f5d56] w-10 text-center">{Math.round(zoom * 100)}%</span>
           <button onClick={() => setZoom(z => Math.max(0.35, z - 0.1))} className="flex h-11 w-11 items-center justify-center rounded border border-[#d8d8d2] transition-colors hover:bg-[#f7f7f4] sm:h-7 sm:w-7" aria-label="Zoom out">
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
@@ -726,11 +726,11 @@ export default function WorkflowsPage() {
           <ChevronDown className="h-4 w-4" />
         </summary>
         <div className="grid gap-3 border-t border-[#ecece7] p-3 sm:grid-cols-2">
-          <label className="text-xs font-bold uppercase tracking-wider text-[#77756e]">
+          <label className="text-xs font-medium text-[#5f5d56]">
             Run prompt
             <textarea value={workflow.prompt} onChange={e => setWorkflow(prev => ({ ...prev, prompt: e.target.value }))} className="mt-1 min-h-20 w-full min-w-0 resize-y rounded border border-[#d8d8d2] bg-[#fbfbf8] p-2 text-base font-normal normal-case tracking-normal outline-none focus:border-[#1877a8] sm:text-sm" placeholder="The initial prompt fed into the first agent…" />
           </label>
-          <label className="text-xs font-bold uppercase tracking-wider text-[#77756e]">
+          <label className="text-xs font-medium text-[#5f5d56]">
             Description
             <input value={workflow.description} onChange={e => setWorkflow(prev => ({ ...prev, description: e.target.value }))} className="mt-1 h-11 w-full min-w-0 rounded border border-[#d8d8d2] bg-[#fbfbf8] px-2 text-base font-normal normal-case tracking-normal outline-none focus:border-[#1877a8] sm:text-sm" placeholder="Optional notes…" />
           </label>
@@ -742,7 +742,7 @@ export default function WorkflowsPage() {
         {/* ── Agent Palette ──────────────────────────────────────────── */}
         <aside className="z-10 flex max-h-36 w-full shrink-0 flex-col overflow-hidden border-b border-[#d8d8d2] bg-[#fbfbf8] md:max-h-none md:w-52 md:border-b-0 md:border-r">
           <div className="p-3 border-b border-[#e5e5df]">
-            <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#77756e] mb-2">Agent Library</p>
+            <p className="text-xs font-medium text-[#5f5d56] mb-2">Agent Library</p>
             <div className="relative">
               <Search className="absolute left-2 top-2 w-3 h-3 text-[#898780]" />
               <input
@@ -765,7 +765,7 @@ export default function WorkflowsPage() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[11px] font-semibold truncate">{agent.name.replace(' Agent', '')}</span>
-                  <span className="block text-[11px] text-[#77756e] truncate">{agent.capabilities?.[0]?.replaceAll('_', ' ')}</span>
+                  <span className="block text-[11px] text-[#5f5d56] truncate">{agent.capabilities?.[0]?.replaceAll('_', ' ')}</span>
                 </span>
                 <Plus className="w-3 h-3 shrink-0 text-[#aaa9a1] group-hover:text-[#f54e00] transition-colors" />
               </button>
@@ -880,7 +880,7 @@ export default function WorkflowsPage() {
           </svg>
 
           {/* Node count badge */}
-          <div className="absolute bottom-3 left-3 font-mono text-[11px] uppercase text-[#77756e] bg-white/80 border border-[#d8d8d2] px-2.5 py-1 rounded">
+          <div className="absolute bottom-3 left-3 text-xs font-medium text-[#5f5d56] bg-white/80 border border-[#d8d8d2] px-2.5 py-1 rounded">
             {workflow.nodes.length} nodes · {workflow.edges.length} edges
           </div>
         </main>
@@ -888,7 +888,7 @@ export default function WorkflowsPage() {
         {/* ── Inspector + Prompt ─────────────────────────────────────── */}
         <aside className="z-10 hidden w-64 shrink-0 flex-col overflow-hidden border-l border-[#d8d8d2] bg-white xl:flex">
           <div className="px-4 py-3 border-b border-[#e5e5df]">
-            <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#77756e]">Inspector</p>
+            <p className="text-xs font-medium text-[#5f5d56]">Inspector</p>
           </div>
 
           {/* Node inspector */}
@@ -900,7 +900,7 @@ export default function WorkflowsPage() {
                 </span>
                 <div>
                   <p className="text-xs font-semibold">{selectedAgent.name}</p>
-                  <p className="font-mono text-[11px] uppercase text-[#77756e]">Node {selectedNode.id.slice(-4)}</p>
+                  <p className="text-xs font-medium text-[#5f5d56]">Node {selectedNode.id.slice(-4)}</p>
                 </div>
               </div>
               <p className="text-[11px] text-[#65635d] leading-4">{selectedAgent.description}</p>
@@ -919,12 +919,12 @@ export default function WorkflowsPage() {
               </button>
             </div>
           ) : (
-            <p className="px-4 py-3 text-[11px] text-[#77756e] border-b border-[#e5e5df]">Select a node to inspect it.</p>
+            <p className="px-4 py-3 text-[11px] text-[#5f5d56] border-b border-[#e5e5df]">Select a node to inspect it.</p>
           )}
 
           {/* Prompt */}
           <div className="p-4 flex flex-col gap-2 border-b border-[#e5e5df]">
-            <label className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#77756e]">Run Prompt</label>
+            <label className="text-xs font-medium text-[#5f5d56]">Run Prompt</label>
             <textarea
               value={workflow.prompt}
               onChange={e => setWorkflow(prev => ({ ...prev, prompt: e.target.value }))}
@@ -938,7 +938,7 @@ export default function WorkflowsPage() {
 
           {/* Description */}
           <div className="p-4 flex-1">
-            <label className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#77756e] block mb-1.5">Description</label>
+            <label className="text-xs font-medium text-[#5f5d56] block mb-1.5">Description</label>
             <input
               value={workflow.description}
               onChange={e => setWorkflow(prev => ({ ...prev, description: e.target.value }))}
@@ -970,7 +970,7 @@ export default function WorkflowsPage() {
 
       {/* ── Schedule panel ───────────────────────────────────────────────── */}
       {scheduleOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3 backdrop-blur-sm" onClick={() => setScheduleOpen(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3" onClick={() => setScheduleOpen(false)}>
           <div className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[520px] flex-col overflow-hidden rounded-lg border border-[#d8d8d2] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Workflow schedule" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#e5e5df]">
               <h3 className="font-semibold text-sm flex items-center gap-2">
@@ -1056,20 +1056,20 @@ export default function WorkflowsPage() {
       )}
 
       {/* ── Saved workflows list modal ──────────────────────────────────── */}      {showList && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3 backdrop-blur-sm" onClick={() => setShowList(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3" onClick={() => setShowList(false)}>
           <div className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[480px] flex-col overflow-hidden rounded-lg border border-[#d8d8d2] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Saved workflows" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#e5e5df]">
               <h3 className="font-semibold text-sm">Saved Workflows</h3>
               <button onClick={() => setShowList(false)} className="flex h-11 w-11 items-center justify-center rounded-md text-[#aaa9a1] hover:bg-[#f7f7f4] hover:text-[#26251e]" aria-label="Close saved workflows"><X className="w-4 h-4" /></button>
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-[#f0f0ea]">
-              {savedWorkflows.length === 0 && <p className="p-5 text-sm text-[#77756e]">No saved workflows yet.</p>}
+              {savedWorkflows.length === 0 && <p className="p-5 text-sm text-[#5f5d56]">No saved workflows yet.</p>}
               {savedWorkflows.map((wf) => (
                 <div key={(wf as Workflow & { id?: string }).id} className="flex items-center gap-3 px-5 py-3 hover:bg-[#fbfbf8] transition-colors">
                   <Workflow className="w-4 h-4 text-[#1877a8] shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{wf.name}</p>
-                    <p className="text-xs text-[#77756e]">{(wf as Workflow & { nodes?: WFNode[] }).nodes?.length ?? 0} nodes · {wf.description?.slice(0, 40) || 'No description'}</p>
+                    <p className="text-xs text-[#5f5d56]">{(wf as Workflow & { nodes?: WFNode[] }).nodes?.length ?? 0} nodes · {wf.description?.slice(0, 40) || 'No description'}</p>
                   </div>
                   <button
                     onClick={() => loadWorkflow(wf as Workflow & { id?: string })}

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useSession, signIn } from 'next-auth/react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -104,8 +105,8 @@ export default function DrivePage() {
     }
   }
 
+  const [deleteId, setDeleteId] = useState<string | null>(null)
   const handleDelete = async (fileId: string) => {
-    if (!confirm('Delete this file from Google Drive?')) return
     try {
       const res = await api.drive.deleteFile(fileId, accessToken, refreshToken)
       if (res.success) {
@@ -311,7 +312,7 @@ export default function DrivePage() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      onClick={() => handleDelete(file.id)}
+                      onClick={() => setDeleteId(file.id)}
                       title="Delete"
                       className="h-10 w-10 cursor-pointer rounded-[8px] text-[#c64545] hover:bg-[#c64545]/10"
                       aria-label={`Delete ${file.name}`}
@@ -354,6 +355,19 @@ export default function DrivePage() {
           </CardContent>
         </Card>
       )}
+      <ConfirmDialog
+        open={deleteId !== null}
+        onOpenChange={(open) => !open && setDeleteId(null)}
+        title="Delete this file from Google Drive?"
+        description="It will be removed from your Google Drive."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={async () => {
+          const id = deleteId
+          setDeleteId(null)
+          if (id) await handleDelete(id)
+        }}
+      />
     </div>
   )
 }

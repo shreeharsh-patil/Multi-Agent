@@ -68,6 +68,16 @@ export interface PromptTemplateInfo {
   versions?: Array<{ version: number; content: string; variables: string[]; changeNote: string; createdAt: string }>
 }
 
+/** Read a backend reply, which arrives as `{ success, data }`, or throw its error message. */
+export async function readReply<T>(res: Response): Promise<T> {
+  const body = await res.json().catch(() => null)
+  if (!res.ok || body?.success === false) {
+    const reason = body?.error ?? body?.detail
+    throw new Error(typeof reason === 'string' ? reason : `The server answered with an error (${res.status}).`)
+  }
+  return (body?.data ?? body) as T
+}
+
 /** Retry configuration for network-level failures (cold starts, QUIC errors, etc.). */
 const RETRY_LIMIT = 3
 const RETRY_BASE_MS = 1000
@@ -152,7 +162,7 @@ async function fetchApi<T>(
         } catch {
           if (text) errorMsg = text.slice(0, 150)
         }
-        return { success: false, error: errorMsg }
+        return { success: false, error: errorMsg, status: res.status }
       }
 
       return await res.json()

@@ -580,9 +580,6 @@ export function Sidebar() {
                   <span className="text-[13px] font-semibold text-foreground truncate leading-tight">
                     {session?.user?.name}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded-[4px] bg-primary text-primary-foreground text-xs font-semibold select-none shrink-0">
-                    Pro
-                  </span>
                 </div>
                 <span className="text-xs text-muted-foreground truncate">
                   {session?.user?.email}

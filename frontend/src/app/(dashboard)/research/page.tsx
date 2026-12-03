@@ -1,15 +1,17 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
-import { Search, Globe, FileText, Loader2, Sparkles, Trash2, CheckCircle2, Download, BookOpen, Brain, Check } from 'lucide-react'
-import { api } from '@/lib/api'
-import { formatDate } from '@/lib/utils'
+import { ArrowLeft, Brain, BookOpen, Check, Download, FileText, Loader2, Search } from 'lucide-react'
+import { EmptyState } from '@/components/flawik/empty-state'
+import { RelativeTime } from '@/components/flawik/relative-time'
+import { Thinking } from '@/components/flawik/thinking'
 import { MarkdownRenderer } from '@/components/markdown-renderer'
 import { MermaidWorkspace } from '@/components/mermaid-workspace'
+import { PageHeader } from '@/components/page-header'
+import { SavedItemsTable } from '@/components/saved-items-table'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { api } from '@/lib/api'
 import { downloadSecureFile } from '@/lib/download'
 
 interface Report {
@@ -27,19 +29,9 @@ export default function ResearchPage() {
   const [currentReport, setCurrentReport] = useState<Report | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [activeStage, setActiveStage] = useState(0)
   const [studyBusy, setStudyBusy] = useState<'notes' | 'quiz' | null>(null)
   const [studyNotes, setStudyNotes] = useState<{ title: string; content: string } | null>(null)
   const [studyQuiz, setStudyQuiz] = useState<Array<{ question: string; answer: string; explanation: string }> | null>(null)
-  const stages = [
-    { label: 'Research plan', detail: 'Framing questions and source strategy' },
-    { label: 'Sub-question decomposition', detail: 'Splitting the topic into focused angles' },
-    { label: 'Parallel evidence gathering', detail: 'Running concurrent searches across sub-questions' },
-    { label: 'Source review', detail: 'Reading and comparing strong pages' },
-    { label: 'Draft synthesis', detail: 'Identifying findings and gaps' },
-    { label: 'Gap search', detail: 'Running targeted follow-up research' },
-    { label: 'Final report', detail: 'Editing the publication-grade report' },
-  ]
   const resultsRef = useRef<HTMLDivElement>(null)
 
   // Fetch existing reports from backend on mount
@@ -64,16 +56,9 @@ export default function ResearchPage() {
     fetchReports()
   }, [fetchReports])
 
-  useEffect(() => {
-    if (resultsRef.current) {
-      resultsRef.current.scrollTop = 0
-    }
-  }, [currentReport?.content])
-
   const handleResearch = async () => {
     if (!query.trim() || researching) return
     setResearching(true)
-    setActiveStage(0)
     setCurrentReport(null)
     setError(null)
 
@@ -94,15 +79,13 @@ export default function ResearchPage() {
     }
   }
 
-  useEffect(() => {
-    if (!researching) return
-    const timer = window.setInterval(() => setActiveStage((stage) => Math.min(stage + 1, stages.length - 1)), 3500)
-    return () => window.clearInterval(timer)
-  }, [researching, stages.length])
+  const openReport = (report: Report | null) => {
+    setCurrentReport(report)
+    setStudyNotes(null)
+    setStudyQuiz(null)
+  }
 
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (!window.confirm('Delete this report?')) return
+  const handleDelete = async (id: string) => {
 
     try {
       const res = await api.research.delete(id)
@@ -220,131 +203,81 @@ export default function ResearchPage() {
   }
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-[#faf9f5] animate-fade-in">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Research</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Internet research, source comparison, and report generation
-        </p>
-      </div>
+    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-5">
+      {currentReport && !researching ? (
+        <button type="button" onClick={() => openReport(null)} className="inline-flex h-9 items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" /> All reports
+        </button>
+      ) : (
+        <>
+          <PageHeader title="Research" description="Ask a question. The agent searches the web, compares sources and writes a report." />
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void handleResearch()
+            }}
+          >
+            <Input
+              placeholder="What do you want to find out?"
+              aria-label="Research question"
+              className="h-11 flex-1 bg-card"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              disabled={researching}
+            />
+            <Button type="submit" disabled={researching || !query.trim()} className="h-11 gap-2 px-5">
+              {researching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+              Research
+            </Button>
+          </form>
+        </>
+      )}
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-[8px]">
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
           {error}
-          <Button variant="link" size="sm" className="ml-2 text-red-700 underline" onClick={() => setError(null)}>
-            Dismiss
-          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setError(null)}>Dismiss</Button>
         </div>
       )}
 
-      <Card className="shadow-xs">
-        <CardContent className="p-4">
-          <div className="flex gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Research a topic..."
-                className="pl-10 shadow-sm"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleResearch()}
-                disabled={researching}
-              />
-            </div>
-            <Button onClick={handleResearch} disabled={researching || !query.trim()} className="gap-2 shadow-sm">
-              {researching ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Globe className="h-4 w-4" />
-              )}
-              Research
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
       {researching && (
-        <Card className="shadow-xs">
-          <CardContent className="space-y-4 py-6">
-            <div className="flex items-center gap-3">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              <div>
-                <p className="font-semibold text-sm text-foreground">Deep Research is running</p>
-                <p className="text-xs text-muted-foreground mt-0.5">A bounded multi-step investigation is in progress.</p>
-              </div>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {stages.map((stage, index) => (
-                <div 
-                  key={stage.label} 
-                  className={`rounded-[8px] border p-3 transition-colors ${
-                    index === activeStage 
-                      ? 'border-primary/40 bg-primary/5' 
-                      : index < activeStage 
-                        ? 'border-[#1f8a65]/30 bg-[#1f8a65]/5' 
-                        : 'opacity-50 border-border bg-secondary'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                    {index < activeStage ? (
-                      <CheckCircle2 className="h-4 w-4 text-[#1f8a65]" />
-                    ) : index === activeStage ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                    ) : (
-                      <span className="h-4 w-4 rounded-full border border-border bg-secondary" />
-                    )}
-                    {stage.label}
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground leading-normal">{stage.detail}</p>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+        <div className="rounded-xl border border-border bg-card px-5 py-4">
+          <Thinking label="Searching the web and comparing sources" />
+          <p className="mt-1.5 text-[13px] text-muted-foreground">This can take a few minutes. Keep this page open.</p>
+        </div>
       )}
 
       {currentReport && !researching && (
-        <div className="space-y-4">
-          <Card className="shadow-xs">
-            <CardHeader className="p-5 pb-3 flex flex-row items-center justify-between">
-              <CardTitle className="flex items-center gap-2 font-sans font-normal tracking-[-0.02em] text-lg text-foreground">
-                <Sparkles className="h-4.5 w-4.5 text-primary" />
-                Research Report: {currentReport.query}
-              </CardTitle>
-              <Button
-                onClick={handleDownloadPdf}
-                disabled={exportingPdf}
-                variant="outline"
-                size="sm"
-                className="gap-2 cursor-pointer shadow-2xs text-xs"
-              >
-                {exportingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5 text-primary" />}
+        <div className="space-y-5">
+          <article className="rounded-xl border border-border bg-card p-5 sm:p-8">
+            <header className="mb-6 flex flex-col gap-3 border-b border-border pb-5 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h1 className="text-xl font-semibold text-foreground sm:text-2xl">{currentReport.query}</h1>
+                <RelativeTime value={currentReport.createdAt} className="mt-1.5" />
+              </div>
+              <Button onClick={handleDownloadPdf} disabled={exportingPdf} variant="outline" size="sm" className="h-9 shrink-0 gap-2">
+                {exportingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 Download PDF
               </Button>
-            </CardHeader>
-            <CardContent className="p-5 pt-0">
-              <div ref={resultsRef} className="max-h-[650px] overflow-y-auto pr-3 scrollbar-thin space-y-4">
-                <MarkdownRenderer content={currentReport.content} />
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="shadow-xs">
-            <CardHeader className="p-5 pb-3">
-              <CardTitle className="flex items-center gap-2 text-base font-sans font-normal tracking-[-0.02em]">
-                <Brain className="h-4 w-4 text-primary" /> Turn research into study material
-              </CardTitle>
-              <p className="text-xs text-muted-foreground">Create a saved note or test your understanding from this report.</p>
-            </CardHeader>
-            <CardContent className="p-5 pt-0">
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" className="gap-2 text-xs" onClick={createStudyNotes} disabled={studyBusy !== null}>
-                  {studyBusy === 'notes' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BookOpen className="h-3.5 w-3.5" />}
-                  Create saved study notes
-                </Button>
-                <Button variant="outline" size="sm" className="gap-2 text-xs" onClick={createStudyQuiz} disabled={studyBusy !== null}>
-                  {studyBusy === 'quiz' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Brain className="h-3.5 w-3.5" />}
-                  Generate 5-question quiz
-                </Button>
+            </header>
+            <div ref={resultsRef}>
+              <MarkdownRenderer content={currentReport.content} />
+            </div>
+          </article>
+          <section className="rounded-xl border border-border bg-card p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <h2 className="text-[15px] font-semibold text-foreground">Study this report</h2>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" className="h-9 gap-2" onClick={createStudyNotes} disabled={studyBusy !== null}>
+                    {studyBusy === 'notes' ? <Loader2 className="h-4 w-4 animate-spin" /> : <BookOpen className="h-4 w-4" />}
+                    Save study notes
+                  </Button>
+                  <Button variant="outline" size="sm" className="h-9 gap-2" onClick={createStudyQuiz} disabled={studyBusy !== null}>
+                    {studyBusy === 'quiz' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brain className="h-4 w-4" />}
+                    Make a 5-question quiz
+                  </Button>
+                </div>
               </div>
               {studyNotes && (
                 <div className="mt-4 border-t border-border pt-4">
@@ -357,73 +290,28 @@ export default function ResearchPage() {
                   {studyQuiz.map((item, index) => (
                     <details key={`${item.question}-${index}`} className="rounded-lg border border-border bg-secondary/40 p-3">
                       <summary className="cursor-pointer text-sm font-medium">{index + 1}. {item.question}</summary>
-                      <div className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground"><p><span className="font-semibold text-foreground">Answer:</span> {item.answer}</p><p className="mt-2">{item.explanation}</p></div>
+                      <div className="mt-3 border-t border-border pt-3 text-sm text-muted-foreground"><p><span className="font-semibold text-foreground">Answer:</span> {item.answer}</p><p className="mt-2">{item.explanation}</p></div>
                     </details>
                   ))}
                 </div>
               )}
-            </CardContent>
-          </Card>
+          </section>
           <MermaidWorkspace content={currentReport.content} title="Research concept map" />
         </div>
       )}
 
       {!currentReport && !researching && (
         <>
-          {loading ? (
-            <Card>
-              <CardContent className="py-8 text-center text-muted-foreground">
-                <Loader2 className="h-8 w-8 animate-spin mx-auto mb-3 text-primary" />
-                <p>Loading reports...</p>
-              </CardContent>
-            </Card>
-          ) : reports.length > 0 ? (
-            <Card className="shadow-xs">
-              <CardHeader className="p-5">
-                <CardTitle className="flex items-center gap-2 text-base font-sans font-normal tracking-[-0.02em] text-foreground">
-                  <FileText className="h-4.5 w-4.5 text-primary" />
-                  Previous Reports
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-5 pt-0">
-                <div className="space-y-2">
-                  {reports.map((report) => (
-                    <div
-                      key={report.id}
-                      className="group flex items-center justify-between p-3 rounded-[8px] border border-border bg-secondary hover:bg-secondary/70 transition-colors cursor-pointer shadow-xs"
-                      onClick={() => setCurrentReport(report)}
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-sm text-foreground truncate">{report.query}</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {formatDate(report.createdAt)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Badge variant="secondary" className="bg-card text-muted-foreground border border-border text-xs px-2 py-0.5 shadow-none">Report</Badge>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-10 w-10 rounded-[8px] text-[#c64545] opacity-100 transition-opacity hover:bg-[#c64545]/10 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-                          aria-label={`Delete ${report.query}`}
-                          onClick={(e) => handleDelete(report.id, e)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
+          {!loading && reports.length === 0 ? (
+            <EmptyState icon={FileText} title="No reports yet" description="Enter a topic above. The agent searches the web and writes a report with sources." />
           ) : (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
-                <FileText className="h-12 w-12 mx-auto mb-3 opacity-40 text-primary" />
-                <p className="font-sans font-normal tracking-[-0.02em] text-lg text-foreground">No research reports yet</p>
-                <p className="text-sm mt-1">Enter a topic above and click Research to generate a report</p>
-              </CardContent>
-            </Card>
+            <SavedItemsTable
+              items={reports.map((report) => ({ id: report.id, title: report.query, createdAt: report.createdAt }))}
+              noun="report"
+              loading={loading}
+              onOpen={(id) => openReport(reports.find((report) => report.id === id) ?? null)}
+              onDelete={handleDelete}
+            />
           )}
         </>
       )}

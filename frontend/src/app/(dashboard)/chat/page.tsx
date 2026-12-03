@@ -7,7 +7,7 @@ import Image from 'next/image'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { api } from '@/lib/api'
-import { ArrowUp, Paperclip, FileText, ImageIcon, X, Loader2, Upload, Mic, Volume2, Square, CheckCircle2, ChevronDown, Copy, RefreshCw, Pencil, AlertCircle, MoreHorizontal, ArrowLeft, Globe } from 'lucide-react'
+import { ArrowUp, Paperclip, FileText, ImageIcon, X, Loader2, Upload, Mic, Volume2, Square, CheckCircle2, ChevronDown, Copy, RefreshCw, Pencil, AlertCircle, MoreHorizontal, ArrowLeft } from 'lucide-react'
 import { toast } from 'sonner'
 import type { AgentId, DocumentInfo } from '@shared/types'
 import { CodePreviewButton, CodeSandbox, type CodeSandboxProps } from '@/components/code-sandbox'
@@ -20,7 +20,9 @@ import rehypeKatex from 'rehype-katex'
 import { preprocessLaTeX } from '@/lib/latex'
 import { ImagePreviewCard } from '@/components/image-preview-card'
 import { MermaidWorkspace, repairMermaidMarkdown } from '@/components/mermaid-workspace'
-import { clearAccessToken, getAccessToken, setAccessToken } from '@/lib/auth-store'
+import { Sources, citationToSource } from '@/components/flawik/sources'
+import { VoiceBars } from '@/components/flawik/voice-bars'
+import { getAccessToken, setAccessToken } from '@/lib/auth-store'
 import { downloadSecureFile } from '@/lib/download'
 import { ActivityTimeline } from '@/components/chat/activity-timeline'
 import { AgentPicker } from '@/components/chat/agent-picker'
@@ -134,7 +136,6 @@ function ChatContent() {
       throw new Error('Your session is not ready. Please sign in again.')
     }
 
-    if (forceRefresh) clearAccessToken()
     const result = await api.auth.login({
       email: session.user.email,
       name: session.user.name || session.user.email,
@@ -1838,25 +1839,7 @@ function ChatContent() {
                             </div>
                           )}
                           {msg.role === 'assistant' && msg.citations && msg.citations.length > 0 && (
-                            <div className="mt-3 border-t border-border/50 pt-2.5">
-                              <p className="mb-2 text-[13px] font-medium text-muted-foreground">Sources</p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {msg.citations.map((cit, ci) => (
-                                  <a
-                                    key={`${cit.document_id || cit.url || cit.file_name || 'cit'}-${ci}`}
-                                    href={cit.url || (cit.document_id ? `/documents?document=${encodeURIComponent(cit.document_id)}` : undefined)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title={cit.text || undefined}
-                                    className="inline-flex min-h-8 max-w-[17rem] min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[13px] text-foreground hover:border-primary/40 hover:bg-secondary"
-                                  >
-                                    {cit.url ? <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-                                    <span className="min-w-0 truncate">{cit.file_name || 'Document'}</span>
-                                    {cit.page_number ? <span className="shrink-0 text-muted-foreground">p. {cit.page_number}</span> : null}
-                                  </a>
-                                ))}
-                              </div>
-                            </div>
+                            <Sources className="mt-3" sources={msg.citations.map(citationToSource)} />
                           )}
                         </div>
                         )}
@@ -2074,11 +2057,11 @@ function ChatContent() {
                     size="icon"
                     onClick={toggleVoiceInput}
                     disabled={sending}
-                    className={`h-10 w-10 shrink-0 sm:h-9 sm:w-9 ${isListening ? 'bg-red-50 text-red-600 hover:bg-red-100 hover:text-red-600' : ''}`}
+                    className={`h-10 w-10 shrink-0 sm:h-9 sm:w-9 ${isListening ? 'bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive' : ''}`}
                     aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
                     title={isListening ? 'Stop voice input' : 'Start voice input'}
                   >
-                    {isListening ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-[18px] w-[18px]" strokeWidth={1.6} />}
+                    {isListening ? <VoiceBars /> : <Mic className="h-[18px] w-[18px]" strokeWidth={1.6} />}
                   </Button>
                   <Button
                     onClick={sending ? handleStop : () => handleSend()}

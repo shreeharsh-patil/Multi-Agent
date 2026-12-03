@@ -6,7 +6,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { preprocessLaTeX } from '@/lib/latex'
-import { Brain, Check, ChevronRight, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { Brain, Check, ChevronRight, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { api, type FlashcardDeckInfo, type FlashcardInfo } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -115,7 +115,7 @@ export default function FlashcardsPage() {
           <p className="mt-1 text-sm text-muted-foreground">Review what is due, then get back to your work.</p>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <Button variant="outline" onClick={() => setView('generate')} disabled={!selectedId}><Sparkles className="mr-2 h-4 w-4" />Generate</Button>
+          <Button variant="outline" onClick={() => setView('generate')} disabled={!selectedId}>Generate</Button>
           <Button onClick={() => { setView('review'); setRevealed(false) }} disabled={!due.length}><Brain className="mr-2 h-4 w-4" />Review {due.length || ''}</Button>
         </div>
       </header>
@@ -154,7 +154,7 @@ export default function FlashcardsPage() {
               </> : <div className="grid place-items-center py-24 text-center"><Check className="mb-3 h-8 w-8 text-[#1f8a65]" /><p className="font-medium">Review complete</p><p className="mt-1 text-sm text-muted-foreground">Nothing else is due in this deck.</p><Button variant="outline" className="mt-5" onClick={() => setView('cards')}>Back to cards</Button></div>}
             </div>
           ) : view === 'generate' ? (
-            <div className="mx-auto max-w-3xl"><h2 className="text-lg font-medium">Generate cards with an agent</h2><p className="mt-1 text-sm text-muted-foreground">Paste notes or source material. The agent will create ten focused cards.</p><Textarea value={source} onChange={(event) => setSource(event.target.value)} className="mt-5 min-h-[300px]" placeholder="Paste lecture notes, a report, or study material..." /><div className="mt-3 flex justify-end gap-2"><Button variant="ghost" onClick={() => setView('cards')}>Cancel</Button><Button onClick={generate} disabled={busy || source.trim().length < 10}><Sparkles className="mr-2 h-4 w-4" />{busy ? 'Generating...' : 'Generate 10 cards'}</Button></div></div>
+            <div className="mx-auto max-w-3xl"><h2 className="text-lg font-medium">Generate cards with an agent</h2><p className="mt-1 text-sm text-muted-foreground">Paste notes or source material. The agent will create ten focused cards.</p><Textarea value={source} onChange={(event) => setSource(event.target.value)} className="mt-5 min-h-[300px]" placeholder="Paste lecture notes, a report, or study material..." /><div className="mt-3 flex justify-end gap-2"><Button variant="ghost" onClick={() => setView('cards')}>Cancel</Button><Button onClick={generate} disabled={busy || source.trim().length < 10}>{busy ? 'Generating...' : 'Generate 10 cards'}</Button></div></div>
           ) : (
             <div>
               <div className="flex items-center justify-between"><div className="min-w-0"><h2 className="truncate text-lg font-medium">{selectedDeck.name}</h2><p className="text-xs text-muted-foreground">{cards.length} cards, {due.length} due</p></div>{decks.length > 0 ? <Button variant="ghost" size="icon" title="Delete deck" aria-label={`Delete ${selectedDeck.name}`} onClick={async () => { if (selectedId && confirm('Delete this deck and all its cards?')) { await api.flashcards.deleteDeck(selectedId); setSelectedId(null); await refreshDecks() } }}><Trash2 className="h-4 w-4 text-red-600" /></Button> : null}</div>

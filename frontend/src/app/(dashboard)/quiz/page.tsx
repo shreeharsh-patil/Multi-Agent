@@ -4,6 +4,7 @@ import { parseServerDate } from '@/lib/dates'
 import { useState, useEffect, useCallback } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Meter } from '@/components/flawik/meter'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Input } from '@/components/ui/input'
@@ -15,26 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { api } from '@/lib/api'
-import {
-  GraduationCap,
-  Loader2,
-  Sparkles,
-  CheckCircle2,
-  XCircle,
-  Trophy,
-  RefreshCw,
-  Trash2,
-  Clock,
-  BookOpen,
-  Target,
-  ChevronRight,
-  AlertCircle,
-  Brain,
-  ListChecks,
-  BarChart3,
-  Plus,
-  FileQuestion,
-} from 'lucide-react'
+import { GraduationCap, Loader2, Sparkles, CheckCircle2, XCircle, Trophy, RefreshCw, Trash2, Clock, BookOpen, ChevronRight, AlertCircle, Brain, ListChecks, BarChart3, Plus, FileQuestion } from 'lucide-react'
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -680,34 +662,13 @@ export default function QuizPage() {
         {phase === 'results' && results && (
           <div className="space-y-6">
             {/* Score card */}
-            <Card className="overflow-hidden">
-              <div className="bg-gradient-to-br from-primary/10 via-primary/5 to-background p-4 text-center sm:p-8">
-                <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-primary/10 mb-4">
-                  <Trophy className="h-10 w-10 text-primary" />
-                </div>
-                <h2 className="text-2xl font-bold sm:text-3xl">{topic}</h2>
-                <p className="text-muted-foreground mt-1 capitalize">{difficulty} · {questions.length} questions</p>
-                <div className="mt-6 flex items-center justify-center gap-2 sm:gap-6">
-                  <div className="text-center">
-                    <p className={`text-2xl font-bold sm:text-4xl ${getScoreColor(percentage)}`}>{percentage}%</p>
-                    <p className="text-sm text-muted-foreground mt-1">Score</p>
-                  </div>
-                  <div className="h-12 w-px bg-border" />
-                  <div className="text-center">
-                    <p className={`text-2xl font-bold sm:text-4xl ${score >= questions.length / 2 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                      {score}/{questions.length}
-                    </p>
-                    <p className="text-sm text-muted-foreground mt-1">Correct</p>
-                  </div>
-                  <div className="h-12 w-px bg-border" />
-                  <div className="text-center">
-                    <p className="text-2xl font-bold text-muted-foreground sm:text-4xl">
-                      {questions.length - score}
-                    </p>
-                    <p className="text-sm text-muted-foreground mt-1">Incorrect</p>
-                  </div>
-                </div>
-              </div>
+            <Card>
+              <CardContent className="p-6">
+                <p className="text-sm text-muted-foreground"><span className="capitalize">{difficulty}</span> quiz</p>
+                <h2 className="mt-0.5 text-xl font-semibold text-foreground sm:text-2xl">{topic}</h2>
+                <p className="mt-5 text-4xl font-semibold tabular-nums text-foreground">{score} of {questions.length}</p>
+                <Meter value={percentage} label="Correct answers" showLabel className="mt-4 max-w-md" />
+              </CardContent>
             </Card>
 
             {/* Results list */}
@@ -746,8 +707,8 @@ export default function QuizPage() {
                             return (
                               <Badge key={opt.label} variant={variant} className={`text-xs ${extraClass}`}>
                                 {opt.label}. {opt.text}
-                                {isCorrectOpt && ' ✓'}
-                                {isUserOpt && !isCorrectOpt && ' ✗'}
+                                {isCorrectOpt && ' (correct)'}
+                                {isUserOpt && !isCorrectOpt && ' (your answer)'}
                               </Badge>
                             )
                           })}
@@ -882,27 +843,6 @@ export default function QuizPage() {
           )}
         </Card>
 
-        {/* Tips */}
-        <Card className="p-4">
-          <h3 className="font-semibold flex items-center gap-2 mb-2 text-xs uppercase tracking-wider text-muted-foreground">
-            <Target className="h-3 w-3" />
-            Tips
-          </h3>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li className="flex items-start gap-2">
-              <span className="text-primary mt-0.5">•</span>
-              Choose specific topics for better questions
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-primary mt-0.5">•</span>
-              Use &ldquo;Advanced&rdquo; for deeper knowledge checks
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-primary mt-0.5">•</span>
-              Past quizzes are saved for review
-            </li>
-          </ul>
-        </Card>
       </div>
     </div>
   )

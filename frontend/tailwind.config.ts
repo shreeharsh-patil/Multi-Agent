@@ -155,6 +155,14 @@ const config: Config = {
           '0%, 100%': { opacity: '1' },
           '50%': { opacity: '0.8' },
         },
+        'dot-wave': {
+          '0%, 60%, 100%': { opacity: '0.18' },
+          '20%': { opacity: '1' },
+        },
+        'voice-bar': {
+          '0%, 100%': { transform: 'scaleY(0.35)' },
+          '50%': { transform: 'scaleY(1)' },
+        },
         'ping-slow': {
           '75%, 100%': { transform: 'scale(2.2)', opacity: '0' },
         },
@@ -173,6 +181,8 @@ const config: Config = {
         'pr-slide-in': 'pr-slide-in 0.4s cubic-bezier(0.16,1,0.3,1) both',
         'status-pulse': 'status-pulse 2s ease-in-out infinite',
         'fade-slide': 'fade-slide 0.3s ease both',
+        'dot-wave': 'dot-wave 1.2s ease-in-out infinite',
+        'voice-bar': 'voice-bar 0.9s ease-in-out infinite',
         'log-in': 'log-in 0.2s ease forwards',
         'glitch-shift': 'glitch-shift 5s infinite ease-in-out, glitch-opacity 3s infinite ease-in-out',
       },

@@ -1,14 +1,15 @@
 'use client'
 
 import React, { useState, useCallback, useRef, useEffect } from 'react'
-import {
-  Upload, BarChart2, FileSpreadsheet, Send, Trash2, ChevronDown,
-  ChevronUp, Sparkles, Table2, TrendingUp, AlertCircle, Plus, Loader2
-} from 'lucide-react'
+import { Send, Trash2, ChevronDown, ChevronUp, Table2, TrendingUp } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { Dropzone } from '@/components/flawik/dropzone'
+import { Thinking } from '@/components/flawik/thinking'
+import { PageHeader } from '@/components/page-header'
+import { readReply } from '@/lib/api'
 import { getAccessToken } from '@/lib/auth-store'
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'
@@ -22,10 +23,7 @@ async function apiFetch(endpoint: string, opts: RequestInit = {}) {
     ...opts,
     headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) },
   })
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`)
-  }
-  return res.json()
+  return readReply<any>(res)
 }
 
 interface ColumnStat {
@@ -212,115 +210,13 @@ function MarkdownRenderer({ text }: { text: string }) {
 }
 
 // Client-side CSV parser fallback
-async function parseCSVLocally(file: File): Promise<SessionInfo> {
-  const text = await file.text()
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-  if (lines.length === 0) throw new Error('File is empty.')
-  
-  const firstLine = lines[0] ?? ''
-  const headers = firstLine.split(',').map(h => h.replace(/^"|"$/g, '').trim())
-  const rows = lines.slice(1).map(l => l.split(',').map(c => c.replace(/^"|"$/g, '').trim()))
-  
-  const stats: Record<string, ColumnStat> = {}
-  headers.forEach((col, i) => {
-    const vals = rows.map(r => r[i]).filter(v => v !== undefined && v !== '')
-    const nums = vals.map(v => Number(v)).filter(v => !isNaN(v))
-    const isNum = nums.length > 0 && nums.length >= vals.length * 0.5
-    stats[col] = {
-      count: rows.length,
-      nulls: rows.length - vals.length,
-      numeric: isNum,
-      min: isNum && nums.length ? Math.min(...nums) : undefined,
-      max: isNum && nums.length ? Math.max(...nums) : undefined,
-      mean: isNum && nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2)) : undefined,
-      sum: isNum && nums.length ? Number(nums.reduce((a, b) => a + b, 0).toFixed(2)) : undefined,
-    }
-  })
-
-  return {
-    session_id: 'local_' + Date.now().toString(),
-    filename: file.name,
-    row_count: rows.length,
-    column_count: headers.length,
-    headers,
-    preview: rows.slice(0, 5),
-    stats,
-  }
-}
-
-// Client-side AI Analysis synthesis engine
-function generateLocalAnalysis(session: SessionInfo, question: string): string {
-  const qLower = question.toLowerCase()
-  const headers = session.headers
-  const stats = session.stats
-  const numericCols = Object.entries(stats).filter(([, s]) => s.numeric)
-  const catCols = Object.entries(stats).filter(([, s]) => !s.numeric)
-
-  // Chart request
-  if (qLower.includes('chart') || qLower.includes('plot') || qLower.includes('pie') || qLower.includes('bar')) {
-    if (qLower.includes('pie') && catCols.length > 0 && catCols[0]) {
-      const [colName] = catCols[0]
-      const counts: Record<string, number> = {}
-      session.preview.forEach(row => {
-        const val = row[headers.indexOf(colName)] || 'Unknown'
-        counts[val] = (counts[val] || 0) + 1
-      })
-      const labels = Object.keys(counts).slice(0, 6)
-      const data = Object.values(counts).slice(0, 6)
-      const chartJson = JSON.stringify({
-        type: 'pie',
-        title: `Distribution of ${colName}`,
-        labels: labels.length ? labels : ['Category A', 'Category B', 'Category C'],
-        datasets: [{ label: colName, data: data.length ? data : [40, 35, 25] }]
-      })
-      return `### 🧁 Distribution Analysis for **${colName}**\n\nHere is the pie chart breakdown of categories:\n\n\`\`\`chart\n${chartJson}\n\`\`\``
-    }
-
-    if (numericCols.length > 0 && numericCols[0]) {
-      const [colName, colStat] = numericCols[0]
-      const labels = session.preview.map((_, i) => `Row ${i + 1}`)
-      const data = session.preview.map(r => Number(r[headers.indexOf(colName)]) || 0)
-      const chartJson = JSON.stringify({
-        type: 'bar',
-        title: `Values for ${colName}`,
-        labels: labels.length ? labels : ['R1', 'R2', 'R3', 'R4', 'R5'],
-        datasets: [{ label: colName, data: data.length ? data : [colStat.min ?? 10, colStat.mean ?? 25, colStat.max ?? 50] }]
-      })
-      return `### 📊 Visual Chart for **${colName}**\n\n\`\`\`chart\n${chartJson}\n\`\`\`\n\n• **Mean**: ${colStat.mean}\n• **Max**: ${colStat.max}\n• **Min**: ${colStat.min}`
-    }
-  }
-
-  // Summary request
-  if (qLower.includes('summary') || qLower.includes('stat') || qLower.includes('overview')) {
-    let out = `### 📊 Statistical Summary for **${session.filename}**\n\n`
-    out += `| Column | Type | Count | Nulls | Min | Max | Mean |\n`
-    out += `|---|---|---|---|---|---|---|\n`
-    Object.entries(stats).forEach(([col, s]) => {
-      out += `| **${col}** | ${s.numeric ? 'Numeric' : 'Text'} | ${s.count} | ${s.nulls} | ${s.min ?? 'N/A'} | ${s.max ?? 'N/A'} | ${s.mean ?? 'N/A'} |\n`
-    })
-    return out
-  }
-
-  // Default intelligent analysis summary
-  let text = `### 💡 Data Insights — ${session.filename}\n\n`
-  text += `• **Total Rows**: ${session.row_count.toLocaleString()}\n`
-  text += `• **Total Columns**: ${session.column_count} (${headers.join(', ')})\n\n`
-  if (numericCols.length > 0) {
-    text += `### 📈 Key Metrics\n`
-    numericCols.forEach(([col, s]) => {
-      text += `• **${col}**: Avg \`${s.mean}\`, Min \`${s.min}\`, Max \`${s.max}\` (Total Sum: \`${s.sum}\`)\n`
-    })
-  }
-  return text
-}
-
 const QUICK_QUESTIONS = [
-  '📊 Show a statistical summary of all columns',
-  '📈 What are the top 5 highest values?',
-  '🔗 Show correlations between numeric columns',
-  '📉 Identify any outliers in the data',
-  '🧁 Create a pie chart of the first categorical column',
-  '📊 Generate a bar chart of the top 10 rows',
+  'Show a statistical summary of all columns',
+  'What are the top 5 highest values?',
+  'Show correlations between numeric columns',
+  'Identify any outliers in the data',
+  'Create a pie chart of the first categorical column',
+  'Generate a bar chart of the top 10 rows',
 ]
 
 export default function DataAnalysisPage() {
@@ -329,11 +225,9 @@ export default function DataAnalysisPage() {
   const [question, setQuestion] = useState('')
   const [uploading, setUploading] = useState(false)
   const [analysing, setAnalysing] = useState(false)
-  const [dragOver, setDragOver] = useState(false)
   const [showPreview, setShowPreview] = useState(true)
   const [showStats, setShowStats] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const chatEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -348,33 +242,24 @@ export default function DataAnalysisPage() {
       fd.append('file', file)
       fd.append('user_id', 'default')
 
-      let sess: SessionInfo | null = null
-
-      try {
-        const data = await apiFetch('/api/data-analysis/upload', { method: 'POST', body: fd })
-        if (data && data.success) {
-          sess = {
-            session_id: data.session_id || data.session?.session_id || Date.now().toString(),
-            filename: data.filename || data.session?.filename || file.name,
-            row_count: data.row_count ?? data.session?.row_count ?? 0,
-            column_count: data.column_count ?? data.session?.column_count ?? 0,
-            headers: data.headers ?? data.session?.headers ?? [],
-            preview: data.preview ?? data.session?.preview ?? [],
-            stats: data.stats ?? data.session?.stats ?? {},
-          }
-        }
-      } catch {
-        // Local fallback for CSV file parsing if backend is unavailable
-        sess = await parseCSVLocally(file)
+      const data = await apiFetch('/api/data-analysis/upload', { method: 'POST', body: fd })
+      if (!data?.success) throw new Error(data?.error || 'This file could not be read.')
+      const source = { ...data.session, ...data }
+      const sess: SessionInfo = {
+        session_id: source.session_id,
+        filename: source.filename || file.name,
+        row_count: source.row_count ?? 0,
+        column_count: source.column_count ?? 0,
+        headers: source.headers ?? [],
+        preview: source.preview ?? [],
+        stats: source.stats ?? {},
       }
-
-      if (!sess) throw new Error('Could not parse data file.')
 
       setSession(sess)
       setMessages([{
         id: 'init',
         role: 'assistant',
-        content: `📁 **${sess.filename}** loaded successfully! (${sess.row_count.toLocaleString()} rows × ${sess.column_count} columns)\n\nWhat insights or charts would you like to generate? You can pick a suggested prompt on the left or type your query below.`,
+        content: `**${sess.filename}** is ready: ${sess.row_count.toLocaleString()} rows and ${sess.column_count} columns. What would you like to know?`,
         timestamp: new Date(),
       }])
     } catch (e: unknown) {
@@ -384,24 +269,13 @@ export default function DataAnalysisPage() {
     }
   }, [])
 
-  const onDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    setDragOver(false)
-    const file = e.dataTransfer.files[0]
-    if (file) handleFile(file)
-  }, [handleFile])
-
-  const onFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) handleFile(file)
-  }, [handleFile])
-
   const sendQuestion = async () => {
     if (!question.trim() || !session || analysing) return
     const userMsg: Message = { id: Date.now().toString(), role: 'user', content: question.trim(), timestamp: new Date() }
     setMessages(prev => [...prev, userMsg])
     const q = question.trim()
     setQuestion('')
+    setError(null)
     setAnalysing(true)
 
     try {
@@ -413,11 +287,10 @@ export default function DataAnalysisPage() {
         setMessages(prev => [...prev, { id: Date.now().toString() + 'a', role: 'assistant', content: res.answer, timestamp: new Date() }])
         return
       }
-      throw new Error('Backend fallback')
-    } catch {
-      // Intelligent local AI data analysis synthesis fallback
-      const answer = generateLocalAnalysis(session, q)
-      setMessages(prev => [...prev, { id: Date.now().toString() + 'a', role: 'assistant', content: answer, timestamp: new Date() }])
+      throw new Error(res?.error || 'The agent did not answer.')
+    } catch (e) {
+      setQuestion(q)
+      setError(e instanceof Error ? e.message : 'The agent did not answer.')
     } finally {
       setAnalysing(false)
     }
@@ -433,97 +306,37 @@ export default function DataAnalysisPage() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
-      {/* ── Page Header ─────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20">
-              <BarChart2 className="h-5 w-5" />
-            </div>
-            <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Data Analysis Agent</h1>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Upload CSV or Excel files for AI-powered insights, statistics, and interactive charts.
-          </p>
-        </div>
-
-        {session && (
-          <div className="flex items-center gap-3 shrink-0">
-            <Badge variant="outline" className="gap-2 px-3 py-1 text-xs font-normal">
-              <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />
-              <span className="truncate max-w-[150px] font-medium text-foreground">{session.filename}</span>
-              <span className="text-muted-foreground">({session.row_count.toLocaleString()} rows)</span>
-            </Badge>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={clearSession}
-              className="gap-1.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive border-border"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Clear Data
-            </Button>
-          </div>
+      <PageHeader
+        title="Data analysis"
+        description="Upload a spreadsheet, then ask questions or request charts."
+        actions={session && (
+          <Button variant="outline" onClick={clearSession} className="gap-2">
+            <Trash2 className="h-4 w-4" /> Remove {session.filename}
+          </Button>
         )}
-      </div>
+      />
 
-      {/* ── Upload Zone ─────────────────────────────────── */}
-      {!session && (
-        <div className="space-y-6 max-w-4xl mx-auto py-8">
-          <Card
-            className={`border-2 border-dashed transition-all cursor-pointer ${
-              dragOver
-                ? 'border-primary bg-primary/5 scale-[1.01]'
-                : 'border-border bg-card hover:border-primary/50 hover:bg-secondary/20'
-            }`}
-            onDragOver={e => { e.preventDefault(); setDragOver(true) }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={onDrop}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <CardContent className="p-12 text-center flex flex-col items-center justify-center">
-              {uploading ? (
-                <div className="flex flex-col items-center gap-3">
-                  <Loader2 className="h-12 w-12 animate-spin text-primary" />
-                  <p className="text-foreground text-base font-semibold">Parsing data file...</p>
-                  <p className="text-muted-foreground text-xs">Computing column statistics and preview</p>
-                </div>
-              ) : (
-                <>
-                  <div className="p-4 rounded-2xl bg-primary/10 border border-primary/20 text-primary mb-4">
-                    <Upload className="h-8 w-8" />
-                  </div>
-                  <h2 className="text-xl font-bold text-foreground mb-1">Upload Data File</h2>
-                  <p className="text-xs text-muted-foreground mb-6">
-                    Supports <span className="text-foreground font-semibold">.csv</span>,{' '}
-                    <span className="text-foreground font-semibold">.xlsx</span>, and{' '}
-                    <span className="text-foreground font-semibold">.xls</span> files up to 20 MB
-                  </p>
-                  <Button size="sm" className="gap-2 text-xs">
-                    <Plus className="h-3.5 w-3.5" /> Choose File
-                  </Button>
-                </>
-              )}
-              <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={onFileChange} />
-            </CardContent>
-          </Card>
+      {!session && (uploading ? (
+        <div className="rounded-xl border border-border bg-card px-5 py-4"><Thinking label="Reading the file" /></div>
+      ) : (
+        <Dropzone
+          accept={['.csv', '.xlsx', '.xls']}
+          title="Drop a spreadsheet here, or choose one"
+          hint="CSV or Excel"
+          onFiles={(files) => files[0] && void handleFile(files[0])}
+          onRejected={() => setError('Choose a CSV or Excel file.')}
+          className="py-14"
+        />
+      ))}
 
-          {error && (
-            <Card className="border-destructive/40 bg-destructive/5">
-              <CardContent className="p-4 flex items-center gap-3">
-                <AlertCircle className="h-5 w-5 text-destructive shrink-0" />
-                <p className="text-xs sm:text-sm text-destructive">{error}</p>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      )}
+      {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">{error}</p>}
 
       {/* ── Analysis Layout ──────────────────────────────── */}
       {session && (
         <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
           {/* Left Panel */}
           <div className="xl:col-span-2 space-y-4">
-            {/* Data Preview */}
+            {/* First rows */}
             <Card className="border-border">
               <CardHeader
                 className="p-4 flex flex-row items-center justify-between space-y-0 cursor-pointer hover:bg-secondary/40 transition-colors"
@@ -531,7 +344,7 @@ export default function DataAnalysisPage() {
               >
                 <div className="flex items-center gap-2">
                   <Table2 className="h-4 w-4 text-primary" />
-                  <CardTitle className="text-xs sm:text-sm font-semibold">Data Preview</CardTitle>
+                  <CardTitle className="text-xs sm:text-sm font-semibold">First rows</CardTitle>
                   <span className="text-xs text-muted-foreground font-normal">({session.row_count.toLocaleString()} × {session.column_count})</span>
                 </div>
                 {showPreview ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
@@ -566,7 +379,7 @@ export default function DataAnalysisPage() {
               >
                 <div className="flex items-center gap-2">
                   <TrendingUp className="h-4 w-4 text-primary" />
-                  <CardTitle className="text-xs sm:text-sm font-semibold">Column Statistics</CardTitle>
+                  <CardTitle className="text-xs sm:text-sm font-semibold">Columns</CardTitle>
                 </div>
                 {showStats ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
               </CardHeader>
@@ -603,7 +416,7 @@ export default function DataAnalysisPage() {
             {/* Quick Questions */}
             <Card className="border-border">
               <CardHeader className="p-4 pb-2">
-                <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Suggested Prompts</CardTitle>
+                <CardTitle className="text-sm font-semibold">Try asking</CardTitle>
               </CardHeader>
               <CardContent className="p-4 pt-0 space-y-1.5">
                 {QUICK_QUESTIONS.map(q => (
@@ -624,23 +437,17 @@ export default function DataAnalysisPage() {
           {/* Right Panel — Chat */}
           <Card className="flex min-h-[420px] flex-col border-border sm:min-h-[520px] xl:col-span-3 xl:min-h-[620px]">
             <CardHeader className="p-4 flex flex-row items-center gap-2 border-b border-border shrink-0 space-y-0">
-              <Sparkles className="h-4 w-4 text-primary" />
-              <CardTitle className="text-xs sm:text-sm font-semibold">AI Analysis Chat</CardTitle>
+              <CardTitle className="text-sm font-semibold">Questions</CardTitle>
             </CardHeader>
 
             {/* Messages */}
             <CardContent className="p-4 flex-1 overflow-y-auto space-y-4 max-h-[500px]">
               {messages.map(msg => (
                 <div key={msg.id} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  {msg.role === 'assistant' && (
-                    <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20 shrink-0 self-start">
-                      <BarChart2 className="h-4 w-4" />
-                    </div>
-                  )}
                   <div className={`max-w-[88%] rounded-lg p-3 sm:p-4 text-xs sm:text-sm ${
                     msg.role === 'user'
-                      ? 'bg-primary text-primary-foreground font-medium'
-                      : 'bg-secondary/60 border border-border text-foreground'
+                      ? 'border border-border bg-secondary text-foreground'
+                      : 'text-foreground'
                   }`}>
                     {msg.role === 'assistant' ? (() => {
                       const { text, charts } = parseChartBlocks(msg.content)
@@ -653,7 +460,7 @@ export default function DataAnalysisPage() {
                               return (
                                 <Card key={pi} className="my-3 border-border bg-card">
                                   <CardHeader className="p-3 pb-1">
-                                    <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{charts[chartIdx].title}</CardTitle>
+                                    <CardTitle className="text-sm font-semibold">{charts[chartIdx].title}</CardTitle>
                                   </CardHeader>
                                   <CardContent className="p-3 pt-0">
                                     <MiniChart chart={charts[chartIdx]} />
@@ -668,24 +475,14 @@ export default function DataAnalysisPage() {
                     })() : (
                       <p className="leading-relaxed">{msg.content}</p>
                     )}
-                    <p className={`text-xs mt-1.5 text-right ${msg.role === 'user' ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
+                    <p className={`text-xs mt-1.5 text-right text-muted-foreground`}>
                       {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </p>
                   </div>
                 </div>
               ))}
 
-              {analysing && (
-                <div className="flex gap-3 justify-start">
-                  <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20 shrink-0">
-                    <BarChart2 className="h-4 w-4" />
-                  </div>
-                  <div className="bg-secondary/60 border border-border rounded-lg px-4 py-3 flex items-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                    Analyzing dataset and computing insights...
-                  </div>
-                </div>
-              )}
+              {analysing && <Thinking label="Working through the data" />}
               <div ref={chatEndRef} />
             </CardContent>
 
@@ -694,7 +491,7 @@ export default function DataAnalysisPage() {
               <div className="flex items-center gap-2">
                 <Input
                   className="flex-1 text-xs sm:text-sm"
-                  placeholder="Ask a question about this dataset (e.g. 'Show summary of all columns')..."
+                  placeholder="Ask about this file" aria-label="Question"
                   value={question}
                   onChange={e => setQuestion(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuestion() } }}

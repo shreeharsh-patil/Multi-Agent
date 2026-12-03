@@ -1,14 +1,16 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ArrowLeft, Calendar, Loader2 } from 'lucide-react'
+import { EmptyState } from '@/components/flawik/empty-state'
+import { RelativeTime } from '@/components/flawik/relative-time'
+import { Thinking } from '@/components/flawik/thinking'
+import { MarkdownRenderer } from '@/components/markdown-renderer'
+import { PageHeader } from '@/components/page-header'
+import { SavedItemsTable } from '@/components/saved-items-table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Badge } from '@/components/ui/badge'
-import { Calendar, Loader2, Sparkles, ListTodo, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
-import { formatDate } from '@/lib/utils'
 
 interface Plan {
   id: string
@@ -24,7 +26,6 @@ export default function PlannerPage() {
   const [currentPlan, setCurrentPlan] = useState<Plan | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [view, setView] = useState<'list' | 'plan'>('list')
 
   // Fetch existing plans from backend on mount
   const fetchPlans = useCallback(async () => {
@@ -86,7 +87,7 @@ Format the response with clear sections and bullet points.`,
           setCurrentPlan(localPlan)
           setPlans((prev) => [localPlan, ...prev])
         }
-        setView('plan')
+        setTaskInput('')
       } else {
         setError(res.error || 'Planning failed')
       }
@@ -97,10 +98,7 @@ Format the response with clear sections and bullet points.`,
     }
   }
 
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (!window.confirm('Delete this plan?')) return
-
+  const handleDelete = async (id: string) => {
     try {
       const res = await api.planner.delete(id)
       if (!res.success) {
@@ -108,191 +106,71 @@ Format the response with clear sections and bullet points.`,
         return
       }
       setPlans((prev) => prev.filter((p) => p.id !== id))
-      if (currentPlan?.id === id) {
-        setCurrentPlan(null)
-        setView('list')
-      }
     } catch {
       setError('Failed to delete plan')
     }
   }
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-[#faf9f5] animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Planner</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Study planning, task management, and schedule tracking
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant={view === 'list' ? 'secondary' : 'outline'}
-            size="sm"
-            className="gap-2 h-9 rounded-[8px]"
-            onClick={() => { setView('list'); setCurrentPlan(null) }}
+    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-5">
+      {currentPlan && !planning ? (
+        <>
+          <button type="button" onClick={() => setCurrentPlan(null)} className="inline-flex h-9 items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="h-4 w-4" /> All plans
+          </button>
+          <article className="rounded-xl border border-border bg-card p-5 sm:p-8">
+            <header className="mb-6 border-b border-border pb-5">
+              <h1 className="text-xl font-semibold text-foreground sm:text-2xl">{currentPlan.title}</h1>
+              <RelativeTime value={currentPlan.createdAt} className="mt-1.5" />
+            </header>
+            <MarkdownRenderer content={currentPlan.content} />
+          </article>
+        </>
+      ) : (
+        <>
+          <PageHeader title="Planner" description="Describe a goal and get a plan with tasks, priorities and a timeline." />
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void handleCreatePlan()
+            }}
           >
-            <ListTodo className="h-4 w-4 text-primary" />
-            Plans
-          </Button>
-          <Button
-            variant={view === 'plan' ? 'secondary' : 'outline'}
-            size="sm"
-            className="gap-2 h-9 rounded-[8px]"
-            onClick={() => setView('plan')}
-            disabled={!currentPlan}
-          >
-            <Calendar className="h-4 w-4 text-primary" />
-            Plan
-          </Button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-[8px]">
-          {error}
-          <Button variant="link" size="sm" className="ml-2 text-red-700 underline" onClick={() => setError(null)}>
-            Dismiss
-          </Button>
-        </div>
-      )}
-
-      {/* Input */}
-      <Card className="shadow-xs">
-        <CardContent className="p-4">
-          <div className="flex gap-3">
             <Input
-              placeholder="Describe a task or goal to plan..."
+              placeholder="What do you need to get done?"
+              aria-label="Goal"
               value={taskInput}
               onChange={(e) => setTaskInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleCreatePlan()}
               disabled={planning}
-              className="flex-1 shadow-sm"
+              className="h-11 flex-1 bg-card"
             />
-            <Button onClick={handleCreatePlan} disabled={planning || !taskInput.trim()} className="gap-2 shadow-sm">
-              {planning ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Sparkles className="h-4 w-4" />
-              )}
-              Generate Plan
+            <Button type="submit" disabled={planning || !taskInput.trim()} className="h-11 gap-2 px-5">
+              {planning && <Loader2 className="h-4 w-4 animate-spin" />}
+              Make plan
             </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </form>
 
-      {/* Loading */}
-      {planning && (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <Loader2 className="h-8 w-8 animate-spin mx-auto mb-3 text-primary" />
-            <p className="font-sans font-normal tracking-[-0.02em] text-lg text-foreground">Creating your plan...</p>
-            <p className="text-xs mt-1">Breaking down tasks and organizing priorities</p>
-          </CardContent>
-        </Card>
-      )}
+          {error && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
+              {error}
+              <Button variant="ghost" size="sm" onClick={() => setError(null)}>Dismiss</Button>
+            </div>
+          )}
 
-      {/* Plan View */}
-      {view === 'plan' && currentPlan && !planning && (
-        <Card className="shadow-xs">
-          <CardHeader className="p-5 pb-3">
-            <CardTitle className="flex items-center gap-2 font-sans font-normal tracking-[-0.02em] text-lg text-foreground">
-              <Sparkles className="h-4.5 w-4.5 text-primary" />
-              {currentPlan.title}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-5 pt-0">
-            <ScrollArea className="max-h-[500px]">
-              <div className="max-w-none whitespace-pre-wrap text-sm text-foreground leading-relaxed font-sans pr-2">
-                {currentPlan.content}
-              </div>
-            </ScrollArea>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Plans List View */}
-      {view === 'list' && (
-        <>
-          <div className="grid gap-6 md:grid-cols-1">
-            <Card className="shadow-xs">
-              <CardHeader className="pb-2 p-5">
-                <CardTitle className="text-base font-sans font-normal tracking-[-0.02em] text-foreground flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  Total Plans
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-5 pt-0">
-                <p className="text-4.5xl font-sans font-normal text-foreground">{plans.length}</p>
-              </CardContent>
-            </Card>
-          </div>
-
-          {loading ? (
-            <Card>
-              <CardContent className="py-8 text-center text-muted-foreground">
-                <Loader2 className="h-8 w-8 animate-spin mx-auto mb-3 text-primary" />
-                <p>Loading plans...</p>
-              </CardContent>
-            </Card>
-          ) : plans.length > 0 ? (
-            <Card className="shadow-xs">
-              <CardHeader className="p-5">
-                <CardTitle className="flex items-center gap-2 font-sans font-normal tracking-[-0.02em] text-lg text-foreground">
-                  <Calendar className="h-4.5 w-4.5 text-primary" />
-                  My Plans
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-5 pt-0">
-                <div className="space-y-2">
-                  {plans.map((plan) => (
-                    <div
-                      key={plan.id}
-                      className="group flex items-center justify-between p-3 rounded-[8px] border border-border bg-secondary hover:bg-secondary/70 transition-colors cursor-pointer shadow-xs"
-                      onClick={() => { setCurrentPlan(plan); setView('plan') }}
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-sm text-foreground truncate">{plan.title}</p>
-                        <p className="text-xs text-muted-foreground mt-0.5 font-sans">
-                          {formatDate(plan.createdAt)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Badge variant="secondary" className="bg-card text-muted-foreground border border-border text-xs px-2 py-0.5 shadow-none">Plan</Badge>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-10 w-10 rounded-[8px] text-[#c64545] opacity-100 transition-opacity hover:bg-[#c64545]/10 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-                          aria-label={`Delete ${plan.title}`}
-                          onClick={(e) => handleDelete(plan.id, e)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
+          {planning ? (
+            <div className="rounded-xl border border-border bg-card px-5 py-4">
+              <Thinking label="Breaking the goal into tasks" />
+            </div>
+          ) : !loading && plans.length === 0 ? (
+            <EmptyState icon={Calendar} title="No plans yet" description="Your saved plans will be listed here." />
           ) : (
-            <Card>
-              <CardHeader className="p-5">
-                <CardTitle className="flex items-center gap-2 font-sans font-normal tracking-[-0.02em] text-lg text-foreground">
-                  <Calendar className="h-4.5 w-4.5 text-primary" />
-                  My Plans
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-5 pt-0">
-                <div className="text-center py-12 text-muted-foreground">
-                  <Calendar className="h-12 w-12 mx-auto mb-3 opacity-40 text-primary" />
-                  <p className="font-sans font-normal tracking-[-0.02em] text-lg text-foreground">No plans yet</p>
-                  <p className="text-sm mt-1">
-                    Describe a task or goal above to create an AI-generated plan
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
+            <SavedItemsTable
+              items={plans}
+              noun="plan"
+              loading={loading}
+              onOpen={(id) => setCurrentPlan(plans.find((plan) => plan.id === id) ?? null)}
+              onDelete={handleDelete}
+            />
           )}
         </>
       )}

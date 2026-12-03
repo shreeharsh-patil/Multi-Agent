@@ -11,6 +11,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
+import { EmptyState } from '@/components/flawik/empty-state'
+import { RelativeTime } from '@/components/flawik/relative-time'
+import { SegmentedControl, type SegmentOption } from '@/components/flawik/segmented-control'
 import { parseServerDate } from '@/lib/dates'
 import Link from 'next/link'
 import { toast } from 'sonner'
@@ -40,7 +43,7 @@ interface ActivityItem {
   updatedAt: string
 }
 
-const activityFilters: Array<{ label: string; value: ActivityFilter }> = [
+const activityFilters: SegmentOption<ActivityFilter>[] = [
   { label: 'All', value: 'all' },
   { label: 'Chats', value: 'chat' },
   { label: 'Notes', value: 'note' },
@@ -63,21 +66,6 @@ function plainPreview(markdown?: string) {
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/[`*#>|]+/g, '')
     .trim()
-}
-
-function relativeTime(value: string) {
-  const parsed = parseServerDate(value)
-  if (!parsed) return ''
-  const timestamp = parsed.getTime()
-  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
-  if (seconds < 60) return 'Just now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
-  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(parsed)
 }
 
 export default function DashboardPage() {
@@ -317,23 +305,7 @@ export default function DashboardPage() {
               Continue working
             </h2>
           </div>
-          <div className="flex w-fit items-center rounded-[7px] border border-border bg-secondary p-0.5" aria-label="Filter recent activity">
-            {activityFilters.map((filter) => (
-              <button
-                key={filter.value}
-                type="button"
-                onClick={() => setActivityFilter(filter.value)}
-                className={`h-7 rounded-[5px] px-3 text-xs font-semibold transition-colors ${
-                  activityFilter === filter.value
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-                aria-pressed={activityFilter === filter.value}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl options={activityFilters} value={activityFilter} onChange={setActivityFilter} label="Filter recent work" />
         </div>
 
         {loading ? (
@@ -370,7 +342,7 @@ export default function DashboardPage() {
                     <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{item.detail}</span>
                   </Link>
                   <span className="flex items-center gap-3">
-                    <span className="hidden whitespace-nowrap text-xs text-muted-foreground sm:block">{relativeTime(item.updatedAt)}</span>
+                    <RelativeTime value={item.updatedAt} className="hidden sm:block" />
                     <button
                       type="button"
                       onClick={() => toggleFocus(item.id)}
@@ -389,11 +361,12 @@ export default function DashboardPage() {
             })}
           </div>
         ) : (
-          <div className="flex h-40 flex-col items-center justify-center text-center">
-            <Clock3 className="mb-3 h-5 w-5 text-muted-foreground" strokeWidth={1.5} />
-            <p className="text-xs font-semibold text-foreground">No recent {activityFilter === 'all' ? 'work' : `${activityMeta[activityFilter].label.toLowerCase()}s`}</p>
-            <p className="mt-1 text-xs text-muted-foreground">New items will appear here as you use the workspace.</p>
-          </div>
+          <EmptyState
+            icon={Clock3}
+            title={`No recent ${activityFilter === 'all' ? 'work' : `${activityMeta[activityFilter].label.toLowerCase()}s`}`}
+            description="Things you make or open will show up here."
+            className="rounded-none border-0"
+          />
         )}
       </section>
 
