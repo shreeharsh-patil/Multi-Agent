@@ -377,7 +377,7 @@ export default function WeatherNewsPage() {
     } finally {
       setChatLoading(false)
     }
-  }, [chatInput, chatLoading, city, newsCategory, weather, news])
+  }, [chatInput, chatLoading, city, newsCategory])
 
   const cur = weather?.current
   const uv = cur ? uvLabel(cur.uvIndex) : null

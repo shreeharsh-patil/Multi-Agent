@@ -10,7 +10,6 @@ beforeAll(async () => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const runJwt = (token: Record<string, unknown>) => (options.callbacks!.jwt as any)({ token })
 
 describe('staying signed in', () => {
