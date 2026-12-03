@@ -132,6 +132,9 @@ sequenceDiagram
 
 ---
 
+> [!IMPORTANT]
+> The bundled Compose configuration is for local development. It publishes MongoDB and Qdrant ports and does not enable authentication for those services. Run it only on an isolated machine, or remove those published ports when all clients are containers on the same network. Do not deploy the development stack to a public host as-is.
+
 ## 🚀 Deployment & Local Initialization
 
 ### Prerequisites
