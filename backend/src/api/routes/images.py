@@ -9,7 +9,7 @@ router = APIRouter(prefix="/api/images", tags=["Images"])
 
 class GenerateImageRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
-    size: str = "1024x1024"
+    size: str | None = Field(default=None, pattern=r"^\d{3,4}x\d{3,4}$")
     workspace_id: str | None = None
 
 

@@ -14,7 +14,7 @@
     --primary-foreground: 0 0% 100%;
     --secondary: 45 17% 97%; /* #fafaf7 - Canvas Soft */
     --secondary-foreground: 53 12% 13%;
-    --muted: 45 5% 34%; /* #5a5852 - Body Gray */
+    --muted: 48 12% 92%;
     --muted-foreground: 45 5% 34%;
     --accent: 50 9% 89%; /* #e6e5e0 - Surface Strong / Badges */
     --accent-foreground: 53 12% 13%;
@@ -43,7 +43,7 @@
     --primary-foreground: 0 0% 100%;
     --secondary: 45 17% 97%;
     --secondary-foreground: 53 12% 13%;
-    --muted: 45 5% 34%;
+    --muted: 48 12% 92%;
     --muted-foreground: 45 5% 34%;
     --accent: 50 9% 89%;
     --accent-foreground: 53 12% 13%;

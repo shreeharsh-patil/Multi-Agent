@@ -1,5 +1,6 @@
 'use client'
 
+import { parseServerDate } from '@/lib/dates'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   BrainCircuit,
@@ -48,13 +49,13 @@ const CATEGORY_COLOR: Record<string, string> = {
 }
 
 function relativeDate(value: string) {
-  const timestamp = new Date(value).getTime()
+  const timestamp = (parseServerDate(value)?.getTime() ?? NaN)
   if (Number.isNaN(timestamp)) return 'Unknown date'
   const days = Math.floor((Date.now() - timestamp) / 86_400_000)
   if (days <= 0) return 'Today'
   if (days === 1) return 'Yesterday'
   if (days < 30) return `${days} days ago`
-  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(value))
+  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(parseServerDate(value) ?? new Date())
 }
 
 export default function MemoryPage() {
@@ -168,7 +169,7 @@ export default function MemoryPage() {
           <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase text-primary">
             <BrainCircuit className="h-4 w-4" /> Semantic memory
           </div>
-          <h1 className="text-2xl text-foreground sm:text-3xl">What your agents know about you</h1>
+          <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">What your agents know about you</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
             Review the durable preferences and context used to personalize future conversations.
           </p>
@@ -186,7 +187,7 @@ export default function MemoryPage() {
       <div className="grid gap-8 pt-7 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="space-y-7 lg:sticky lg:top-0 lg:self-start">
           <section>
-            <p className="mb-3 text-[11px] font-semibold uppercase text-muted-foreground">Profile signal</p>
+            <p className="mb-3 text-xs font-semibold uppercase text-muted-foreground">Profile signal</p>
             <div className="flex items-center gap-4">
               <div
                 className="grid h-16 w-16 shrink-0 place-items-center rounded-full"
@@ -228,14 +229,14 @@ export default function MemoryPage() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <Label htmlFor="memory-enabled" className="text-xs">Use memory</Label>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">Personalize agent replies</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Personalize agent replies</p>
               </div>
               <Switch id="memory-enabled" checked={data?.settings.enabled ?? false} onCheckedChange={(v) => setPreference('enabled', v)} />
             </div>
             <div className="flex items-center justify-between gap-3">
               <div>
                 <Label htmlFor="auto-extract" className="text-xs">Learn automatically</Label>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">Extract durable context</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Extract durable context</p>
               </div>
               <Switch id="auto-extract" disabled={!data?.settings.enabled} checked={data?.settings.autoExtract ?? false} onCheckedChange={(v) => setPreference('autoExtract', v)} />
             </div>
@@ -272,13 +273,13 @@ export default function MemoryPage() {
                     <div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" />
                     <div className="min-w-0 flex-1">
                       <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <span className={cn('rounded-[4px] px-2 py-0.5 text-[10px] font-semibold', CATEGORY_COLOR[item.category] ?? CATEGORY_COLOR.general)}>
+                        <span className={cn('rounded-[4px] px-2 py-0.5 text-xs font-semibold', CATEGORY_COLOR[item.category] ?? CATEGORY_COLOR.general)}>
                           {LABELS[item.category] ?? item.category}
                         </span>
-                        <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
                           <CircleGauge className="h-3 w-3" /> {Math.round(item.confidence * 100)}% confidence
                         </span>
-                        <span className="text-[10px] text-muted-foreground">{relativeDate(item.updatedAt)}</span>
+                        <span className="text-xs text-muted-foreground">{relativeDate(item.updatedAt)}</span>
                       </div>
                       {editing?.id === item.id ? (
                         <div className="space-y-3">

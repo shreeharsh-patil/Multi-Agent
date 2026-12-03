@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useRef, useMemo } from 'react'
-import { Download, Maximize2, RefreshCw, AlertCircle } from 'lucide-react'
+import { Download, Maximize2, RefreshCw, AlertCircle, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { downloadSecureFile } from '@/lib/download'
@@ -12,9 +12,11 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:800
 interface ImagePreviewCardProps {
   src: string
   alt?: string
+  /** Offers a follow-up change to this picture. */
+  onEdit?: () => void
 }
 
-export const ImagePreviewCard = React.memo(function ImagePreviewCard({ src, alt = 'Generated Image' }: ImagePreviewCardProps) {
+export const ImagePreviewCard = React.memo(function ImagePreviewCard({ src, alt = 'Generated Image', onEdit }: ImagePreviewCardProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [hasError, setHasError] = useState(false)
@@ -136,34 +138,31 @@ export const ImagePreviewCard = React.memo(function ImagePreviewCard({ src, alt 
 
   return (
     <>
-      {/* ChatGPT Style Inline Image Card */}
-      <div className="group relative my-4 min-h-[180px] w-full min-w-0 max-w-md overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm transition-all hover:shadow-md sm:min-h-[220px]">
-        {/* Loading Skeleton Spinner */}
+      <div className="my-3 w-full min-w-0 max-w-lg overflow-hidden rounded-xl border border-border bg-card">
+        <div className={hasError ? '' : 'relative flex min-h-[220px] items-center justify-center bg-secondary'}>
         {isLoading && !hasError && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-muted/30 backdrop-blur-[2px] animate-pulse min-h-[220px]">
-            <div className="flex flex-col items-center gap-2">
-              <div className="h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-              <span className="text-[11px] text-muted-foreground font-medium">Loading image preview...</span>
-            </div>
+          <div className="absolute inset-0 flex items-center justify-center gap-2 text-[13px] text-muted-foreground" role="status">
+            <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+            Loading picture…
           </div>
         )}
 
         {/* Error Fallback Card */}
         {hasError ? (
-          <div className="flex flex-col items-center justify-center p-6 bg-muted/20 text-center min-h-[220px] gap-2">
+          <div className="flex flex-col items-center justify-center p-6 text-center min-h-[220px] gap-2">
             <AlertCircle className="h-8 w-8 text-amber-500/80 mb-1" />
-            <p className="text-xs text-foreground font-medium">Image preview loading issue</p>
+            <p className="text-sm font-medium text-foreground">The picture could not be loaded</p>
             {errorMessage && (
-              <p className="text-[11px] text-muted-foreground max-w-xs">{errorMessage}</p>
+              <p className="max-w-xs text-[13px] text-muted-foreground">{errorMessage}</p>
             )}
             <div className="mt-2 flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center">
               <Button type="button" variant="secondary" size="sm" onClick={handleRetry}>
                 <RefreshCw className="h-3.5 w-3.5" />
-                Retry Loading
+                Try again
               </Button>
               <Button type="button" size="sm" onClick={handleDownload}>
                 <Download className="h-3.5 w-3.5" />
-                Download File
+                Download file
               </Button>
             </div>
           </div>
@@ -178,49 +177,24 @@ export const ImagePreviewCard = React.memo(function ImagePreviewCard({ src, alt 
             }}
             onError={handleImageError}
             onClick={() => setIsOpen(true)}
-            className="w-full h-auto max-h-[420px] object-cover cursor-pointer transition-transform duration-300 group-hover:scale-[1.01] rounded-xl block"
+            className="block max-h-[520px] w-auto max-w-full cursor-zoom-in object-contain"
           />
         )}
 
-        {/* Hover Overlay Actions */}
+        </div>
         {!hasError && !isLoading && (
-          <div className="absolute inset-0 hidden items-center justify-center gap-3 bg-black/40 opacity-0 transition-opacity duration-200 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto md:flex">
-            <button
-              type="button"
-              onClick={() => setIsOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-background/90 text-foreground text-xs font-medium backdrop-blur-md shadow-sm hover:bg-background transition-colors cursor-pointer"
-              title="Expand Preview"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              <span>Expand</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleDownload}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium shadow-sm hover:bg-primary/90 transition-colors cursor-pointer"
-              title="Download Image"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Download</span>
-            </button>
-          </div>
-        )}
-        {!hasError && !isLoading && (
-          <div className="flex max-w-full flex-wrap items-center justify-end gap-2 border-t border-border bg-card p-2 md:hidden">
-            <button
-              type="button"
-              onClick={() => setIsOpen(true)}
-              className="flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-foreground hover:bg-secondary"
-            >
+          <div className="flex flex-wrap items-center gap-1 border-t border-border p-1.5">
+            {onEdit && (
+              <Button type="button" variant="ghost" size="sm" onClick={onEdit} className="gap-1.5 text-[13px]">
+                <Wand2 className="h-4 w-4" /> Edit
+              </Button>
+            )}
+            <Button type="button" variant="ghost" size="sm" onClick={() => setIsOpen(true)} className="gap-1.5 text-[13px]">
               <Maximize2 className="h-4 w-4" /> Expand
-            </button>
-            <button
-              type="button"
-              onClick={handleDownload}
-              className="flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground"
-            >
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={handleDownload} className="gap-1.5 text-[13px]">
               <Download className="h-4 w-4" /> Download
-            </button>
+            </Button>
           </div>
         )}
       </div>

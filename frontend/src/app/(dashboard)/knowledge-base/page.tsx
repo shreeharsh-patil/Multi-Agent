@@ -133,7 +133,7 @@ export default function KnowledgeBasePage() {
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 animate-fade-in">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Knowledge Base</h1>
+          <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Knowledge Base</h1>
           <p className="text-muted-foreground mt-1">
             Search and query your document knowledge
           </p>
@@ -336,7 +336,7 @@ export default function KnowledgeBasePage() {
                           className="flex-1 min-w-0 text-left"
                         >
                           <p className="truncate text-sm font-medium">{h.query}</p>
-                          <p className="text-[11px] text-muted-foreground">{formatDate(h.createdAt)}</p>
+                          <p className="text-xs text-muted-foreground">{formatDate(h.createdAt)}</p>
                         </button>
                         <button
                           onClick={() => deleteHistoryItem(h.id)}

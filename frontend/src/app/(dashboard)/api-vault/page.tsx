@@ -170,7 +170,7 @@ const API_VAULT_DATABASE: ApiItem[] = [
     auth: 'No',
     https: true,
     cors: 'yes',
-    sampleEndpoint: 'https://api.frankfurter.app/latest?from=USD&to=EUR,GBP,JPY,INR'
+    sampleEndpoint: 'https://api.frankfurter.dev/v1/latest?from=USD&to=EUR,GBP,JPY,INR'
   },
   {
     id: 'wttr-in',
@@ -274,7 +274,7 @@ export default function ApiVaultPage() {
 
     // 2. Frankfurter Currency Exchange
     try {
-      const res = await fetch('https://api.frankfurter.app/latest?from=USD&to=EUR,GBP,JPY,INR,CAD')
+      const res = await fetch('https://api.frankfurter.dev/v1/latest?from=USD&to=EUR,GBP,JPY,INR,CAD')
       if (res.ok) {
         const data = await res.json()
         setCurrencyData(data.rates)
@@ -479,7 +479,7 @@ export default function ApiVaultPage() {
               <IndianRupee className="h-3 w-3 mr-1" /> Prices in INR (₹)
             </Badge>
           </div>
-          <h1 className="text-2xl md:text-4xl font-extrabold tracking-tight text-white">
+          <h1 className="text-2xl font-semibold text-white sm:text-[32px]">
             Universal API Hub & Explorer
           </h1>
           <p className="text-white/90 text-sm md:text-base leading-relaxed">
@@ -565,7 +565,7 @@ export default function ApiVaultPage() {
                     </div>
                     <CardTitle className="text-base font-bold">Crypto Ticker</CardTitle>
                   </div>
-                  <Badge variant="outline" className="text-[10px] text-muted-foreground">CoinGecko API</Badge>
+                  <Badge variant="outline" className="text-xs text-muted-foreground">CoinGecko API</Badge>
                 </div>
                 <CardDescription className="text-xs">
                   Live 24h market prices in <strong>{currencyUnit === 'INR' ? 'Indian Rupees (₹)' : 'USD ($)'}</strong>
@@ -584,7 +584,7 @@ export default function ApiVaultPage() {
                         <span className="capitalize font-semibold text-foreground">{coin}</span>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-foreground">{priceFormatted}</span>
-                          <span className={`font-mono text-[11px] ${change >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                          <span className={`font-mono text-xs ${change >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
                             {change >= 0 ? '+' : ''}{change?.toFixed(2)}%
                           </span>
                         </div>
@@ -605,7 +605,7 @@ export default function ApiVaultPage() {
                     </div>
                     <CardTitle className="text-base font-bold">Rupee Currency Converter</CardTitle>
                   </div>
-                  <Badge variant="outline" className="text-[10px] text-muted-foreground">Frankfurter API</Badge>
+                  <Badge variant="outline" className="text-xs text-muted-foreground">Frankfurter API</Badge>
                 </div>
                 <CardDescription className="text-xs">Live exchange rates from Indian Rupees (₹)</CardDescription>
               </CardHeader>
@@ -661,7 +661,7 @@ export default function ApiVaultPage() {
                     </div>
                     <CardTitle className="text-base font-bold">Game Deals in Rupees</CardTitle>
                   </div>
-                  <Badge variant="outline" className="text-[10px] text-muted-foreground">CheapShark API</Badge>
+                  <Badge variant="outline" className="text-xs text-muted-foreground">CheapShark API</Badge>
                 </div>
                 <CardDescription className="text-xs">PC game discounts converted to <strong>{currencyUnit === 'INR' ? '₹ INR' : '$ USD'}</strong></CardDescription>
               </CardHeader>
@@ -674,10 +674,10 @@ export default function ApiVaultPage() {
                     <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-muted/40 text-xs">
                       <div className="truncate pr-2">
                         <p className="font-semibold truncate text-foreground">{deal.title}</p>
-                        <span className="text-[10px] text-emerald-500 font-bold">{parseFloat(deal.savings).toFixed(0)}% OFF</span>
+                        <span className="text-xs text-emerald-500 font-bold">{parseFloat(deal.savings).toFixed(0)}% OFF</span>
                       </div>
                       <div className="text-right shrink-0 font-mono">
-                        <span className="text-[10px] line-through text-muted-foreground block">
+                        <span className="text-xs line-through text-muted-foreground block">
                           {formatPrice(originalUsd)}
                         </span>
                         <span className="font-bold text-indigo-500">
@@ -700,7 +700,7 @@ export default function ApiVaultPage() {
                     </div>
                     <CardTitle className="text-base font-bold">Daily Advice & Quotes</CardTitle>
                   </div>
-                  <Badge variant="outline" className="text-[10px] text-muted-foreground">AdviceSlip API</Badge>
+                  <Badge variant="outline" className="text-xs text-muted-foreground">AdviceSlip API</Badge>
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -711,7 +711,7 @@ export default function ApiVaultPage() {
                 )}
                 {catFact && (
                   <div className="p-3 rounded-lg bg-amber-500/5 border border-amber-500/20 text-xs space-y-1">
-                    <span className="text-[10px] font-bold text-amber-600 uppercase tracking-wider block">Cat Trivia:</span>
+                    <span className="text-xs font-bold text-amber-600 uppercase tracking-wider block">Cat Trivia:</span>
                     <p className="text-muted-foreground">{catFact}</p>
                   </div>
                 )}
@@ -728,7 +728,7 @@ export default function ApiVaultPage() {
                     </div>
                     <CardTitle className="text-base font-bold">Network IP & Geo</CardTitle>
                   </div>
-                  <Badge variant="outline" className="text-[10px] text-muted-foreground">IPify API</Badge>
+                  <Badge variant="outline" className="text-xs text-muted-foreground">IPify API</Badge>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -759,7 +759,7 @@ export default function ApiVaultPage() {
                     </div>
                     <CardTitle className="text-base font-bold">QR Code Endpoint</CardTitle>
                   </div>
-                  <Badge variant="outline" className="text-[10px] text-muted-foreground">QRServer API</Badge>
+                  <Badge variant="outline" className="text-xs text-muted-foreground">QRServer API</Badge>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -826,14 +826,14 @@ export default function ApiVaultPage() {
               <Card key={apiItem.id} className="flex flex-col justify-between border border-border/80 hover:border-primary/50 transition-all shadow-xs hover:shadow-md">
                 <CardHeader className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <Badge variant="secondary" className="text-[10px] font-semibold">{apiItem.category}</Badge>
+                    <Badge variant="secondary" className="text-xs font-semibold">{apiItem.category}</Badge>
                     <div className="flex items-center gap-1.5">
                       {apiItem.https && (
-                        <Badge className="bg-emerald-500/10 text-emerald-600 border-0 text-[10px]">
+                        <Badge className="bg-emerald-500/10 text-emerald-600 border-0 text-xs">
                           <ShieldCheck className="h-3 w-3 mr-0.5" /> HTTPS
                         </Badge>
                       )}
-                      <Badge variant="outline" className="text-[10px]">
+                      <Badge variant="outline" className="text-xs">
                         Auth: {apiItem.auth}
                       </Badge>
                     </div>
@@ -844,7 +844,7 @@ export default function ApiVaultPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 pt-2">
-                  <div className="p-2 rounded-lg bg-muted/50 font-mono text-[11px] text-muted-foreground truncate">
+                  <div className="p-2 rounded-lg bg-muted/50 font-mono text-xs text-muted-foreground truncate">
                     {apiItem.sampleEndpoint}
                   </div>
                   <div className="flex items-center justify-between gap-2">
@@ -958,25 +958,25 @@ export default function ApiVaultPage() {
                     <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg">
                       <button
                         onClick={() => setSnippetLanguage('js')}
-                        className={`px-2 py-0.5 text-[10px] font-bold rounded ${snippetLanguage === 'js' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'}`}
+                        className={`px-2 py-0.5 text-xs font-bold rounded ${snippetLanguage === 'js' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'}`}
                       >
                         JS
                       </button>
                       <button
                         onClick={() => setSnippetLanguage('python')}
-                        className={`px-2 py-0.5 text-[10px] font-bold rounded ${snippetLanguage === 'python' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'}`}
+                        className={`px-2 py-0.5 text-xs font-bold rounded ${snippetLanguage === 'python' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'}`}
                       >
                         Python
                       </button>
                       <button
                         onClick={() => setSnippetLanguage('curl')}
-                        className={`px-2 py-0.5 text-[10px] font-bold rounded ${snippetLanguage === 'curl' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'}`}
+                        className={`px-2 py-0.5 text-xs font-bold rounded ${snippetLanguage === 'curl' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'}`}
                       >
                         cURL
                       </button>
                     </div>
                   </div>
-                  <div className="relative rounded-xl border border-border bg-slate-950 p-3 text-slate-100 font-mono text-[11px] overflow-x-auto min-h-[140px]">
+                  <div className="relative rounded-xl border border-border bg-slate-950 p-3 text-slate-100 font-mono text-xs overflow-x-auto min-h-[140px]">
                     <button
                       onClick={copySnippet}
                       className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-md bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700"
@@ -1010,7 +1010,7 @@ export default function ApiVaultPage() {
                 </div>
 
                 {responseHeaders && Object.keys(responseHeaders).length > 0 && (
-                  <div className="p-3 rounded-xl border border-border bg-muted/20 font-mono text-[11px] space-y-1">
+                  <div className="p-3 rounded-xl border border-border bg-muted/20 font-mono text-xs space-y-1">
                     <span className="text-muted-foreground font-bold block mb-1">Response Headers:</span>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-0.5 text-muted-foreground">
                       {Object.entries(responseHeaders).slice(0, 6).map(([k, v]) => (
@@ -1069,21 +1069,21 @@ export default function ApiVaultPage() {
                       <CardTitle className="text-sm font-bold text-foreground">{apiItem.name}</CardTitle>
                       {ping ? (
                         ping.status === 'testing' ? (
-                          <Badge variant="outline" className="text-[10px] animate-pulse">Testing...</Badge>
+                          <Badge variant="outline" className="text-xs animate-pulse">Testing...</Badge>
                         ) : ping.status === 'online' ? (
-                          <Badge className="bg-emerald-500/10 text-emerald-600 border-0 text-[10px]">
+                          <Badge className="bg-emerald-500/10 text-emerald-600 border-0 text-xs">
                             <CheckCircle2 className="h-3 w-3 mr-1" /> 200 OK
                           </Badge>
                         ) : (
-                          <Badge className="bg-rose-500/10 text-rose-600 border-0 text-[10px]">
+                          <Badge className="bg-rose-500/10 text-rose-600 border-0 text-xs">
                             <XCircle className="h-3 w-3 mr-1" /> Offline / CORS
                           </Badge>
                         )
                       ) : (
-                        <Badge variant="outline" className="text-[10px] text-muted-foreground">Ready</Badge>
+                        <Badge variant="outline" className="text-xs text-muted-foreground">Ready</Badge>
                       )}
                     </div>
-                    <CardDescription className="text-[11px] font-mono truncate">{apiItem.sampleEndpoint}</CardDescription>
+                    <CardDescription className="text-xs font-mono truncate">{apiItem.sampleEndpoint}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-2 text-xs pt-0">
                     <div className="flex justify-between py-1 border-b border-border/40">

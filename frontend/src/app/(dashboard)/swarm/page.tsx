@@ -1,7 +1,8 @@
 "use client";
 
+import { PageHeader } from '@/components/page-header'
 import { useState, useRef } from "react";
-import { Sparkles, Users, Network, CheckCircle2, Play, RefreshCw } from "lucide-react";
+import { Sparkles, Network, CheckCircle2, Play, RefreshCw } from "lucide-react";
 import { MarkdownRenderer } from "@/components/markdown-renderer";
 
 interface SwarmAgent {
@@ -115,18 +116,7 @@ export default function SwarmPage() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-border/40 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Users className="w-6 h-6 text-primary" />
-            <h1 className="text-2xl font-bold tracking-tight">Multi-Agent Swarm Collaboration</h1>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            Watch specialized AI agents debate, critique, and synthesize complex technical solutions in real-time.
-          </p>
-        </div>
-      </div>
+      <PageHeader title="Agent swarm" description="Four agents research, design, review and combine an answer to one problem." />
 
       {/* Input Panel */}
       <div className="bg-card border rounded-xl p-5 shadow-sm space-y-4">
@@ -172,7 +162,7 @@ export default function SwarmPage() {
             <Network className="w-4 h-4 text-primary" />
             <h2 className="text-sm font-semibold text-foreground">Collaboration Flow</h2>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-[10px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-muted-foreground/40" /> Idle
             </span>

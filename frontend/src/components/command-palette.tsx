@@ -30,14 +30,23 @@ type PaletteItem = {
 }
 
 const destinations: PaletteItem[] = [
-  { id: 'dashboard', label: 'Workspace', detail: 'Overview and quick actions', href: '/dashboard', group: 'Go to', icon: LayoutDashboard, keywords: 'home overview' },
+  { id: 'dashboard', label: 'Home', detail: 'Overview and quick actions', href: '/dashboard', group: 'Go to', icon: LayoutDashboard, keywords: 'home overview' },
   { id: 'chat', label: 'New chat', detail: 'Start a conversation with an agent', href: '/chat', group: 'Go to', icon: MessageSquare, keywords: 'ask conversation' },
   { id: 'research', label: 'Research', detail: 'Search and investigate a topic', href: '/research', group: 'Go to', icon: Search, keywords: 'web search' },
   { id: 'documents', label: 'Document library', detail: 'Upload and manage knowledge files', href: '/documents', group: 'Go to', icon: BookOpen, keywords: 'files upload library' },
   { id: 'drive', label: 'Google Drive', detail: 'Browse connected cloud files', href: '/drive', group: 'Go to', icon: HardDrive, keywords: 'cloud files' },
   { id: 'agents', label: 'Agents', detail: 'Manage specialist agents', href: '/agents', group: 'Go to', icon: Bot, keywords: 'specialists team' },
   { id: 'notes', label: 'Notes', detail: 'Write and organize notes', href: '/notes', group: 'Go to', icon: StickyNote, keywords: 'write knowledge' },
-  { id: 'planner', label: 'Scheduled', detail: 'Review plans and scheduled work', href: '/planner', group: 'Go to', icon: Calendar, keywords: 'calendar plan tasks' },
+  { id: 'planner', label: 'Planner', detail: 'Review plans and scheduled work', href: '/planner', group: 'Go to', icon: Calendar, keywords: 'calendar plan tasks' },
+  { id: 'swarm', label: 'Agent swarm', detail: 'Watch several agents solve one problem', href: '/swarm', group: 'Go to', icon: Bot, keywords: 'team collaborate' },
+  { id: 'task-runner', label: 'Task runner', detail: 'Plan, run and check a multi-step task', href: '/task-runner', group: 'Go to', icon: Bot, keywords: 'automation goal' },
+  { id: 'code-agent', label: 'Code agent', detail: 'Write and run code', href: '/code-agent', group: 'Go to', icon: Bot, keywords: 'program script' },
+  { id: 'workflows', label: 'Workflows', detail: 'Connect agents into a repeatable flow', href: '/workflows', group: 'Go to', icon: Bot, keywords: 'automation graph' },
+  { id: 'data-analysis', label: 'Data analysis', detail: 'Explore a CSV or Excel file', href: '/data-analysis', group: 'Go to', icon: FileText, keywords: 'chart spreadsheet' },
+  { id: 'flashcards', label: 'Flashcards', detail: 'Review what is due', href: '/flashcards', group: 'Go to', icon: BookOpen, keywords: 'study revise' },
+  { id: 'memory', label: 'Memory', detail: 'See what agents remember about you', href: '/memory', group: 'Go to', icon: StickyNote, keywords: 'preferences profile' },
+  { id: 'templates', label: 'Prompt library', detail: 'Reuse saved prompts', href: '/templates', group: 'Go to', icon: FileText, keywords: 'template' },
+  { id: 'weather-news', label: 'Weather and news', detail: 'Forecasts and headlines', href: '/weather-news', group: 'Go to', icon: Search, keywords: 'forecast headlines' },
   { id: 'settings', label: 'Settings', detail: 'Profile and platform preferences', href: '/settings', group: 'Go to', icon: Settings, keywords: 'profile preferences' },
 ]
 
@@ -211,7 +220,7 @@ export function CommandPalette() {
             aria-activedescendant={visibleItems[activeIndex] ? `palette-item-${activeIndex}` : undefined}
             className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-sm"
           />
-          <kbd className="hidden rounded-[4px] border border-border bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground sm:block">Esc</kbd>
+          <kbd className="hidden rounded-[4px] border border-border bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground sm:block">Esc</kbd>
         </div>
 
         <div id="command-palette-results" role="listbox" className="scrollbar-thin overflow-y-auto p-2">
@@ -220,7 +229,7 @@ export function CommandPalette() {
             if (!groupItems.length) return null
             return (
               <div key={group} className="pb-2 last:pb-0">
-                <p className="px-2 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group}</p>
+                <p className="px-2 pb-1.5 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group}</p>
                 {groupItems.map((item) => {
                   const index = visibleItems.indexOf(item)
                   const Icon = item.icon
@@ -246,7 +255,7 @@ export function CommandPalette() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-xs font-semibold text-foreground">{item.label}</span>
-                        <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{item.detail}</span>
+                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{item.detail}</span>
                       </span>
                     </button>
                   )
@@ -259,17 +268,17 @@ export function CommandPalette() {
             <div className="flex h-36 flex-col items-center justify-center text-center">
               <Search className="mb-3 h-5 w-5 text-muted-foreground" strokeWidth={1.5} />
               <p className="text-xs font-semibold text-foreground">No matching items</p>
-              <p className="mt-1 text-[10px] text-muted-foreground">Try a tool name, note title, or file name.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Try a tool name, note title, or file name.</p>
             </div>
           ) : null}
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-3 text-[10px] text-muted-foreground">
+            <div className="flex items-center justify-center gap-2 py-3 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading recent work
             </div>
           ) : null}
         </div>
 
-        <footer className="hidden h-9 shrink-0 items-center gap-4 border-t border-border bg-secondary/60 px-4 text-[10px] text-muted-foreground sm:flex">
+        <footer className="hidden h-9 shrink-0 items-center gap-4 border-t border-border bg-secondary/60 px-4 text-xs text-muted-foreground sm:flex">
           <span><kbd className="font-sans">↑↓</kbd> Navigate</span>
           <span><kbd className="font-sans">Enter</kbd> Open</span>
           <span className="ml-auto">Workspace search</span>

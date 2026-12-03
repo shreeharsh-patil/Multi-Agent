@@ -102,12 +102,11 @@ async def lifespan(app: FastAPI):
         from src.services.llm.adk_model_rotator import adk_model_rotator
         adk_status = get_adk_status()
         if adk_status["enabled"]:
-            await adk_model_rotator.probe_credentials()
+            # Test provider keys in the background. Waiting for the slowest dead
+            # key here added up to 40 seconds to every cold start.
+            adk_model_rotator.start_probe()
             get_orchestrator()
-            logger.info(
-                "ADK multi-agent system initialized",
-                extra={"model": adk_status["model"], "provider_routes": adk_model_rotator.health_summary()},
-            )
+            logger.info("ADK multi-agent system initialized", extra={"model": adk_status["model"]})
         else:
             logger.warning(
                 "ADK is unavailable; requests will use the configured fallback provider",
@@ -196,6 +195,7 @@ async def health_check(request: Request) -> dict:
 
     from src.adk.runner import get_adk_status
     from src.services.llm.adk_model_rotator import adk_model_rotator
+    from src.services.image_generation import get_image_status
 
     return {
         "status": "healthy",
@@ -204,6 +204,7 @@ async def health_check(request: Request) -> dict:
         "database": db_status,
         "adk": get_adk_status(),
         "provider_routes": adk_model_rotator.health_summary(),
+        "images": get_image_status(),
     }
 
 

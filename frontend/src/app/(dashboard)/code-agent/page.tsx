@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from '@/components/page-header'
 import { useState, useRef } from "react";
 import { FileCode, Sparkles, Play, RefreshCw, Loader2, TerminalSquare, CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
 import { MarkdownRenderer } from "@/components/markdown-renderer";
@@ -156,18 +157,7 @@ export default function CodeAgentPage() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-border/40 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <FileCode className="w-6 h-6 text-primary" />
-            <h1 className="text-2xl font-bold tracking-tight">Code Agent</h1>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            Describe a program — it writes the code, runs it in a sandbox, and iterates on errors until it works.
-          </p>
-        </div>
-      </div>
+      <PageHeader title="Code agent" description="Describe a program. The agent writes it, runs it in a sandbox, and fixes errors." />
 
       {/* Input Panel */}
       <div className="bg-card border rounded-xl p-5 shadow-sm space-y-4">
@@ -245,7 +235,7 @@ export default function CodeAgentPage() {
                 </div>
                 {run.exitCode !== null && (
                   <span
-                    className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-md ${
                       succeeded
                         ? "bg-emerald-500/10 text-emerald-600"
                         : failed

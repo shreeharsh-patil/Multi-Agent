@@ -4,6 +4,8 @@ from typing import Optional
 
 
 class BaseLLMProvider(ABC):
+    supports_vision: bool = False
+
     @abstractmethod
     async def generate(
         self,

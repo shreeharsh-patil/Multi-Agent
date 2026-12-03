@@ -7,6 +7,7 @@ so agents can invoke them via function calling.
 import json
 import asyncio
 import ipaddress
+import re
 import time
 from urllib.parse import urlparse
 from typing import Optional, Dict, Any, List
@@ -534,14 +535,20 @@ async def _duckduckgo_search(query: str, max_items: int = 8) -> List[Dict[str, s
             from ddgs import DDGS
         except ImportError:
             from duckduckgo_search import DDGS
-        with DDGS() as ddgs:
-            ddg_results = list(ddgs.text(query, max_results=max_items))
-            for item in ddg_results:
-                title = item.get("title", "No Title")
-                url = item.get("href") or item.get("url") or ""
-                snippet = item.get("body", "")
-                if url:
-                    results.append({"title": title, "url": url, "snippet": snippet, "source": "DuckDuckGo Web"})
+
+        def _run_search() -> list:
+            with DDGS() as ddgs:
+                return list(ddgs.text(query, max_results=max_items))
+
+        # The client is synchronous; running it inline froze every other
+        # request and SSE heartbeat for the duration of the search.
+        ddg_results = await asyncio.to_thread(_run_search)
+        for item in ddg_results:
+            title = item.get("title", "No Title")
+            url = item.get("href") or item.get("url") or ""
+            snippet = item.get("body", "")
+            if url:
+                results.append({"title": title, "url": url, "snippet": snippet, "source": "DuckDuckGo Web"})
     except Exception as err:
         logger.warning(f"duckduckgo_search package failed ({err}), using direct HTML fallback")
         results = await _ddg_html_search(query, max_items)
@@ -1712,9 +1719,9 @@ async def fetch_live_weather(city: str) -> str:
     Returns:
         Formatted weather report with current conditions and 3-day forecast.
     """
-    clean_city = (city or "Goa").strip().strip("?,.!\"'")
+    clean_city = (city or "").strip().strip("?,.!\"'")
     if not clean_city:
-        clean_city = "Goa"
+        return "Weather lookup needs a city or region name."
 
     city_key = clean_city.lower()
     lat = None
@@ -1722,7 +1729,8 @@ async def fetch_live_weather(city: str) -> str:
     location_name = clean_city.title()
 
     for k, v in KNOWN_LOCATIONS.items():
-        if k in city_key:
+        # Whole words only: "Goalpara" must not resolve to "Goa".
+        if re.search(rf"\b{re.escape(k)}\b", city_key):
             lat, lon, location_name = v
             break
 
@@ -1742,8 +1750,9 @@ async def fetch_live_weather(city: str) -> str:
                         lon = loc.get("longitude")
                         location_name = f"{loc.get('name', clean_city)}, {loc.get('country', '')}".strip(", ")
 
-            lat = lat or 15.2993
-            lon = lon or 74.1240
+            if lat is None or lon is None:
+                # Never substitute another place's weather for an unknown city.
+                return f"No location named '{clean_city}' was found, so its weather is unavailable."
 
             w_resp = await client.get(
                 "https://api.open-meteo.com/v1/forecast",

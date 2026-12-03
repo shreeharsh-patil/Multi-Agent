@@ -105,7 +105,7 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl space-y-8 pb-12 animate-fade-in">
       <div>
-        <h1 className="font-sans text-2xl font-normal tracking-[-0.03em] text-[#26251e] sm:text-3xl">Settings</h1>
+        <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Settings</h1>
         <p className="text-sm text-muted-foreground mt-1">Manage your account and platform preferences</p>
       </div>
 
@@ -183,7 +183,7 @@ export default function SettingsPage() {
                       : 'Sign in to access and manage all Drive files'}
                   </p>
                 </div>
-                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-[9px] uppercase tracking-wider rounded-full shrink-0">
+                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-xs uppercase tracking-wider rounded-full shrink-0">
                   {accessToken ? (
                     <span className="flex items-center gap-1">
                       <CheckCircle2 className="h-3 w-3" />
@@ -234,7 +234,7 @@ export default function SettingsPage() {
                     {accessToken ? 'Available to the Calendar Agent' : 'Reconnect Google to grant calendar access'}
                   </p>
                 </div>
-                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-[9px] uppercase tracking-wider rounded-full shrink-0">
+                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-xs uppercase tracking-wider rounded-full shrink-0">
                   {accessToken ? 'Connected' : 'Not connected'}
                 </Badge>
               </div>
@@ -242,7 +242,7 @@ export default function SettingsPage() {
                 <CalendarDays className="h-4 w-4 text-primary" />
                 {accessToken ? 'Reconnect Google Calendar' : 'Connect Google Calendar'}
               </Button>
-              <p className="text-[10px] text-muted-foreground leading-relaxed">
+              <p className="text-xs text-muted-foreground leading-relaxed">
                 After connecting, ask the Calendar Agent in Chat to list events, create meetings, check availability, or reschedule.
               </p>
             </CardContent>
@@ -265,7 +265,7 @@ export default function SettingsPage() {
                     {accessToken ? 'Available to the Gmail Agent' : 'Reconnect Google to grant email access'}
                   </p>
                 </div>
-                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-[9px] uppercase tracking-wider rounded-full shrink-0">
+                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-xs uppercase tracking-wider rounded-full shrink-0">
                   {accessToken ? 'Connected' : 'Not connected'}
                 </Badge>
               </div>
@@ -294,7 +294,7 @@ export default function SettingsPage() {
                     {accessToken ? 'Available to the Tasks Agent' : 'Reconnect Google to grant tasks access'}
                   </p>
                 </div>
-                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-[9px] uppercase tracking-wider rounded-full shrink-0">
+                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-xs uppercase tracking-wider rounded-full shrink-0">
                   {accessToken ? 'Connected' : 'Not connected'}
                 </Badge>
               </div>
@@ -323,7 +323,7 @@ export default function SettingsPage() {
                     {accessToken ? 'Available to the YouTube Agent' : 'Reconnect Google to grant YouTube access'}
                   </p>
                 </div>
-                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-[9px] uppercase tracking-wider rounded-full shrink-0">
+                <Badge variant={accessToken ? 'default' : 'secondary'} className="px-2 py-0.5 text-xs uppercase tracking-wider rounded-full shrink-0">
                   {accessToken ? 'Connected' : 'Not connected'}
                 </Badge>
               </div>

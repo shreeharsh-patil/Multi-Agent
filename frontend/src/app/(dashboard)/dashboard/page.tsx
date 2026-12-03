@@ -1,21 +1,31 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { Bot, MessageSquare, FileText, BookOpen, Sparkles, Loader2, Compass, ArrowUpRight, FolderUp, NotebookPen, Link2, Clock3, ChevronRight, Bookmark, BookmarkCheck, Plus, X } from 'lucide-react'
+import { ArrowUp, Bot, MessageSquare, FileText, Loader2, Compass, FolderUp, NotebookPen, Clock3, ChevronRight, Bookmark, BookmarkCheck, X } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { useSession } from 'next-auth/react'
+import { QUEUED_PROMPT_KEY } from '@/lib/chat-activity'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
+import { parseServerDate } from '@/lib/dates'
 import Link from 'next/link'
 import { toast } from 'sonner'
 
 const statConfig = [
-  { label: 'Specialist Agents', icon: Bot, desc: 'Active multi-agent configs', key: 'agents' as const },
-  { label: 'Indexed Documents', icon: FileText, desc: 'Processed vector files', key: 'documents' as const },
-  { label: 'Knowledge Notes', icon: BookOpen, desc: 'Saved cards & resources', key: 'notes' as const },
-  { label: 'Conversations', icon: MessageSquare, desc: 'Total active sessions', key: 'conversations' as const },
+  { label: 'Conversations', key: 'conversations' as const, href: '/chat' },
+  { label: 'Files', key: 'documents' as const, href: '/documents' },
+  { label: 'Notes', key: 'notes' as const, href: '/notes' },
+  { label: 'Agents', key: 'agents' as const, href: '/agents' },
+]
+
+const quickActions = [
+  { label: 'Upload a file', href: '/documents', icon: FolderUp },
+  { label: 'Research a topic', href: '/research', icon: Compass },
+  { label: 'Browse agents', href: '/agents', icon: Bot },
 ]
 
 type ActivityType = 'chat' | 'note' | 'document'
@@ -46,9 +56,18 @@ const activityMeta = {
 const FOCUS_STORAGE_KEY = 'agentic:dashboard-focus:v1'
 const BUILT_IN_AGENT_COUNT = 11
 
+/** One readable line from a Markdown reply. */
+function plainPreview(markdown?: string) {
+  return (markdown || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)?/g, 'Created an image')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[`*#>|]+/g, '')
+    .trim()
+}
+
 function relativeTime(value: string) {
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return 'Unknown date'
+  const parsed = parseServerDate(value)
+  if (!parsed) return ''
   const timestamp = parsed.getTime()
   const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
   if (seconds < 60) return 'Just now'
@@ -62,6 +81,9 @@ function relativeTime(value: string) {
 }
 
 export default function DashboardPage() {
+  const router = useRouter()
+  const { data: session } = useSession()
+  const [prompt, setPrompt] = useState('')
   const [stats, setStats] = useState({ agents: BUILT_IN_AGENT_COUNT, documents: 0, notes: 0, conversations: 0 })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -108,7 +130,7 @@ export default function DashboardPage() {
               id: `chat-${conversation.id}`,
               type: 'chat' as const,
               title: conversation.title || 'Untitled conversation',
-              detail: conversation.lastMessage || `${conversation.messageCount} messages`,
+              detail: plainPreview(conversation.lastMessage) || `${conversation.messageCount} messages`,
               href: `/chat?id=${encodeURIComponent(conversation.id)}`,
               updatedAt: conversation.updatedAt,
             })))
@@ -130,15 +152,14 @@ export default function DashboardPage() {
               title: document.fileName,
               detail: `${document.fileType.toUpperCase()} · ${document.status}`,
               href: `/documents?document=${encodeURIComponent(document.id)}`,
-              updatedAt: document.updatedAt,
+              updatedAt: document.updatedAt || document.createdAt,
             })))
           }
           recentItems.sort((a, b) => {
-            const aTime = new Date(a.updatedAt).getTime()
-            const bTime = new Date(b.updatedAt).getTime()
-            return (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime)
+            return (parseServerDate(b.updatedAt)?.getTime() ?? 0) - (parseServerDate(a.updatedAt)?.getTime() ?? 0)
           })
           setActivity(recentItems)
+          setError(null)
         }
       } catch (e) {
         if (mounted) setError('Failed to load dashboard data')
@@ -147,7 +168,12 @@ export default function DashboardPage() {
       }
     }
     fetchStats()
-    return () => { mounted = false }
+    // The first load after sign-in can run before the backend session exists.
+    window.addEventListener('refresh-conversations-list', fetchStats)
+    return () => {
+      mounted = false
+      window.removeEventListener('refresh-conversations-list', fetchStats)
+    }
   }, [])
 
   const visibleActivity = useMemo(() => {
@@ -213,70 +239,83 @@ export default function DashboardPage() {
     toast.success('Note captured')
   }, [captureContent, captureTags, captureTitle, capturing, resetCapture])
 
+  const startChat = (event: React.FormEvent) => {
+    event.preventDefault()
+    const question = prompt.trim()
+    if (question) window.sessionStorage.setItem(QUEUED_PROMPT_KEY, question)
+    router.push('/chat')
+  }
+
+  const firstName = session?.user?.name?.split(' ')[0]
+
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-8 bg-[#f7f7f4] py-2 animate-fade-in sm:space-y-12 sm:py-4">
-      {/* Header section with generous spacing */}
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-3">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-primary/20 bg-primary/5 text-[11px] font-semibold text-primary uppercase tracking-[1.5px] select-none">
-          <Sparkles className="h-3 w-3 text-primary" />
-          <span>Intelligent Workspace</span>
-        </div>
-        <h1 className="text-4xl font-sans font-normal tracking-[-0.03em] text-[#26251e]">
-          Overview
+    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-9 py-2 sm:py-6">
+      <section>
+        <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">
+          {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
         </h1>
-        <p className="text-sm text-[#5a5852] max-w-lg leading-relaxed font-sans">
-          Welcome back. Here is the operational status of your collaborative agent workspace.
-        </p>
+        <form onSubmit={startChat} className="mt-5 flex items-center gap-2 rounded-2xl border border-border bg-card p-2 pl-4 shadow-sm focus-within:border-primary/50">
+          <input
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            aria-label="Ask the assistant"
+            placeholder="Ask a question, plan a task, or describe an image"
+            className="h-10 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-none"
+          />
+          <Button type="submit" size="icon" className="h-10 w-10 shrink-0 rounded-xl" aria-label="Start chat">
+            <ArrowUp className="h-[18px] w-[18px]" strokeWidth={2.2} />
+          </Button>
+        </form>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {quickActions.map(({ label, href, icon: Icon }) => (
+            <Button key={href} asChild variant="outline" size="sm" className="gap-2 bg-card text-[13px]">
+              <Link href={href}><Icon className="h-4 w-4 text-primary" strokeWidth={1.6} />{label}</Link>
+            </Button>
+          ))}
+          <Button variant="outline" size="sm" onClick={() => setCaptureOpen(true)} className="gap-2 bg-card text-[13px]">
+            <NotebookPen className="h-4 w-4 text-primary" strokeWidth={1.6} />
+            Capture a note
+          </Button>
         </div>
-        <Button onClick={() => setCaptureOpen(true)} className="h-9 w-fit gap-2 shadow-sm">
-          <Plus className="h-4 w-4" />
-          Capture note
-        </Button>
-      </div>
+      </section>
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Dashboard data is partially unavailable</AlertTitle>
-          <AlertDescription>{error}. Some workspace totals may be incomplete.</AlertDescription>
+          <AlertTitle>Some of your work could not be loaded</AlertTitle>
+          <AlertDescription>The server may still be starting. Reload the page in a minute.</AlertDescription>
         </Alert>
       )}
 
-      {/* Stats Grid using premium border-heavy cards */}
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        {statConfig.map((stat) => (
-          <div 
-            key={stat.label} 
-            className="group p-6 rounded-[12px] border border-border bg-card hover:bg-secondary/40 transition-all duration-300 flex flex-col justify-between h-36 shadow-xs"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                {stat.label}
-              </span>
-              <stat.icon className="h-4.5 w-4.5 text-muted-foreground stroke-[1.25] group-hover:text-primary transition-colors" />
-            </div>
-            <div>
-              <p className="text-4.5xl font-sans font-normal tracking-tight text-[#26251e]">
-                {loading ? (
-                  <Skeleton className="h-9 w-16 rounded-md" />
-                ) : (
-                  stats[stat.key]
-                )}
-              </p>
-              <p className="text-xs text-muted-foreground/80 mt-1">{stat.desc}</p>
-            </div>
+      {focusedActivity.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-base font-semibold text-foreground">Focus list</h2>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {focusedActivity.map((item) => {
+              const meta = activityMeta[item.type]
+              const Icon = meta.icon
+              return (
+                <div key={item.id} className="flex min-w-0 items-center gap-3 rounded-[7px] border border-border bg-card px-3 py-2.5">
+                  <Icon className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.5} />
+                  <Link href={item.href} className="min-w-0 flex-1 focus-visible:outline-none focus-visible:underline">
+                    <span className="block truncate text-sm font-medium text-foreground">{item.title}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{meta.label}</span>
+                  </Link>
+                  <button type="button" onClick={() => toggleFocus(item.id)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label={`Remove ${item.title} from focus`} title="Remove from focus">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )
+            })}
           </div>
-        ))}
-      </div>
+        </section>
+      )}
 
-      <section className="border-y border-border bg-card">
+      <section className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex flex-col gap-4 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold tracking-normal text-foreground">
-              <Clock3 className="h-4 w-4 text-primary" strokeWidth={1.5} />
+            <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
               Continue working
             </h2>
-            <p className="mt-1 text-[11px] text-muted-foreground">Your most recently updated workspace items.</p>
           </div>
           <div className="flex w-fit items-center rounded-[7px] border border-border bg-secondary p-0.5" aria-label="Filter recent activity">
             {activityFilters.map((filter) => (
@@ -284,7 +323,7 @@ export default function DashboardPage() {
                 key={filter.value}
                 type="button"
                 onClick={() => setActivityFilter(filter.value)}
-                className={`h-7 rounded-[5px] px-3 text-[10px] font-semibold transition-colors ${
+                className={`h-7 rounded-[5px] px-3 text-xs font-semibold transition-colors ${
                   activityFilter === filter.value
                     ? 'bg-card text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -325,13 +364,13 @@ export default function DashboardPage() {
                   </Link>
                   <Link href={item.href} className="min-w-0 focus-visible:outline-none focus-visible:underline">
                     <span className="flex items-center gap-2">
-                      <span className="truncate text-xs font-semibold text-foreground">{item.title}</span>
-                      <span className="hidden shrink-0 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground sm:inline">{meta.label}</span>
+                      <span className="truncate text-sm font-medium text-foreground">{item.title}</span>
+                      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{meta.label}</span>
                     </span>
-                    <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{item.detail}</span>
+                    <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{item.detail}</span>
                   </Link>
                   <span className="flex items-center gap-3">
-                    <span className="hidden whitespace-nowrap text-[10px] text-muted-foreground sm:block">{relativeTime(item.updatedAt)}</span>
+                    <span className="hidden whitespace-nowrap text-xs text-muted-foreground sm:block">{relativeTime(item.updatedAt)}</span>
                     <button
                       type="button"
                       onClick={() => toggleFocus(item.id)}
@@ -353,155 +392,21 @@ export default function DashboardPage() {
           <div className="flex h-40 flex-col items-center justify-center text-center">
             <Clock3 className="mb-3 h-5 w-5 text-muted-foreground" strokeWidth={1.5} />
             <p className="text-xs font-semibold text-foreground">No recent {activityFilter === 'all' ? 'work' : `${activityMeta[activityFilter].label.toLowerCase()}s`}</p>
-            <p className="mt-1 text-[10px] text-muted-foreground">New items will appear here as you use the workspace.</p>
+            <p className="mt-1 text-xs text-muted-foreground">New items will appear here as you use the workspace.</p>
           </div>
         )}
       </section>
 
-      <section className="border-y border-border bg-secondary/45 px-5 py-5">
-        <div className="mb-4 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <Bookmark className="h-4 w-4 text-primary" strokeWidth={1.5} />
-              Focus list
-            </h2>
-            <p className="mt-1 text-[11px] text-muted-foreground">Keep up to eight active items close at hand.</p>
-          </div>
-          <span className="text-[10px] font-semibold text-muted-foreground">{focusedActivity.length}/8</span>
-        </div>
-        {focusedActivity.length ? (
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {focusedActivity.map((item) => {
-              const meta = activityMeta[item.type]
-              const Icon = meta.icon
-              return (
-                <div key={item.id} className="flex min-w-0 items-center gap-3 rounded-[7px] border border-border bg-card px-3 py-2.5">
-                  <Icon className="h-4 w-4 shrink-0 text-primary" strokeWidth={1.5} />
-                  <Link href={item.href} className="min-w-0 flex-1 focus-visible:outline-none focus-visible:underline">
-                    <span className="block truncate text-xs font-semibold text-foreground">{item.title}</span>
-                    <span className="block truncate text-[10px] text-muted-foreground">{meta.label}</span>
-                  </Link>
-                  <button type="button" onClick={() => toggleFocus(item.id)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label={`Remove ${item.title} from focus`} title="Remove from focus">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">Bookmark an item in Continue working to build your focus list.</p>
-        )}
-      </section>
-
-      {/* Main Grid Splits */}
-      <div className="grid gap-8 md:grid-cols-3">
-        {/* Quick Actions Card */}
-        <div className="md:col-span-2 p-8 rounded-[12px] border border-border bg-card flex flex-col justify-between shadow-xs">
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                <Compass className="h-4 w-4 stroke-[1.25]" />
-                Quick Workspace Actions
-              </h3>
-            </div>
-            
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Link href="/chat">
-                <div className="group p-5 rounded-[12px] border border-border bg-secondary hover:bg-secondary/65 hover:border-primary/30 transition-all duration-200 cursor-pointer flex items-center justify-between shadow-xs">
-                  <div className="flex items-center gap-4">
-                    <div className="h-10 w-10 rounded-[8px] border border-border bg-card flex items-center justify-center text-primary">
-                      <MessageSquare className="h-4.5 w-4.5 stroke-[1.25]" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-[#26251e]">Start Chat</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">Converse with specialized agents</p>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
-                </div>
-              </Link>
-
-              <Link href="/documents">
-                <div className="group p-5 rounded-[12px] border border-border bg-secondary hover:bg-secondary/65 hover:border-primary/30 transition-all duration-200 cursor-pointer flex items-center justify-between shadow-xs">
-                  <div className="flex items-center gap-4">
-                    <div className="h-10 w-10 rounded-[8px] border border-border bg-card flex items-center justify-center text-primary">
-                      <FolderUp className="h-4.5 w-4.5 stroke-[1.25]" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-[#26251e]">Upload Files</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">Index document archives for RAG</p>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
-                </div>
-              </Link>
-
-              <Link href="/notes">
-                <div className="group p-5 rounded-[12px] border border-border bg-secondary hover:bg-secondary/65 hover:border-primary/30 transition-all duration-200 cursor-pointer flex items-center justify-between shadow-xs">
-                  <div className="flex items-center gap-4">
-                    <div className="h-10 w-10 rounded-[8px] border border-border bg-card flex items-center justify-center text-primary">
-                      <NotebookPen className="h-4.5 w-4.5 stroke-[1.25]" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-[#26251e]">Create Notes</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">Take rich notes and flashcards</p>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
-                </div>
-              </Link>
-
-              <Link href="/drive">
-                <div className="group p-5 rounded-[12px] border border-border bg-secondary hover:bg-secondary/65 hover:border-primary/30 transition-all duration-200 cursor-pointer flex items-center justify-between shadow-xs">
-                  <div className="flex items-center gap-4">
-                    <div className="h-10 w-10 rounded-[8px] border border-border bg-card flex items-center justify-center text-primary">
-                      <Link2 className="h-4.5 w-4.5 stroke-[1.25]" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-[#26251e]">Google Drive</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">Connect cloud files & calendar</p>
-                    </div>
-                  </div>
-                  <ArrowUpRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
-                </div>
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* Orchestration Hub Card */}
-        <div className="p-8 rounded-[12px] border border-border bg-card flex flex-col justify-between h-full min-h-[300px] shadow-xs">
-          <div className="space-y-6">
-            <h3 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-              <Bot className="h-4 w-4 stroke-[1.25]" />
-              Orchestration Hub
-            </h3>
-            
-            <div className="space-y-2">
-              <p className="text-5xl font-sans font-normal tracking-tight text-[#26251e]">
-                {loading ? (
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                ) : (
-                  stats.agents
-                )}
-              </p>
-              <p className="text-xs text-[#5a5852] leading-relaxed">
-                Active specialized collaborative agent roles currently operating.
-              </p>
-            </div>
-            
-            <p className="text-xs text-foreground leading-relaxed p-4 rounded-[8px] border border-border bg-secondary">
-              Agents can dynamically collaborate on complex research, code analysis, document retrieval, and planning tasks.
-            </p>
-          </div>
-          
-          <Link href="/agents" className="w-full mt-6">
-            <Button className="w-full shadow-sm">
-              Manage Agents
-            </Button>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4">
+        {statConfig.map((stat) => (
+          <Link key={stat.key} href={stat.href} className="bg-card px-5 py-4 hover:bg-secondary">
+            <dt className="text-[13px] text-muted-foreground">{stat.label}</dt>
+            <dd className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+              {loading ? <Skeleton className="h-8 w-12" /> : stats[stat.key]}
+            </dd>
           </Link>
-        </div>
-      </div>
+        ))}
+      </dl>
 
       {captureOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="presentation">
@@ -510,7 +415,7 @@ export default function DashboardPage() {
             <div className="flex items-start justify-between border-b border-border px-5 py-4">
               <div>
                 <h2 id="capture-note-title" className="text-sm font-semibold text-foreground">Capture a note</h2>
-                <p className="mt-1 text-[11px] text-muted-foreground">Save an idea without leaving your workspace.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Save an idea without leaving your workspace.</p>
               </div>
               <button type="button" onClick={resetCapture} className="flex h-8 w-8 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label="Close">
                 <X className="h-4 w-4" />
@@ -520,20 +425,20 @@ export default function DashboardPage() {
               if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') captureNote()
             }}>
               <div className="space-y-1.5">
-                <label htmlFor="capture-title" className="text-[11px] font-semibold text-foreground">Title</label>
+                <label htmlFor="capture-title" className="text-xs font-semibold text-foreground">Title</label>
                 <Input id="capture-title" autoFocus value={captureTitle} onChange={(event) => setCaptureTitle(event.target.value)} placeholder="What should you remember?" />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="capture-content" className="text-[11px] font-semibold text-foreground">Note</label>
+                <label htmlFor="capture-content" className="text-xs font-semibold text-foreground">Note</label>
                 <Textarea id="capture-content" value={captureContent} onChange={(event) => setCaptureContent(event.target.value)} placeholder="Add the useful details..." className="min-h-32 resize-y" />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="capture-tags" className="text-[11px] font-semibold text-foreground">Tags</label>
+                <label htmlFor="capture-tags" className="text-xs font-semibold text-foreground">Tags</label>
                 <Input id="capture-tags" value={captureTags} onChange={(event) => setCaptureTags(event.target.value)} placeholder="research, follow-up" />
               </div>
             </div>
             <footer className="flex items-center justify-between gap-3 border-t border-border bg-secondary/50 px-5 py-3">
-              <span className="hidden text-[10px] text-muted-foreground sm:block">Ctrl + Enter to save</span>
+              <span className="hidden text-xs text-muted-foreground sm:block">Ctrl + Enter to save</span>
               <div className="ml-auto flex gap-2">
                 <Button variant="outline" size="sm" onClick={resetCapture}>Cancel</Button>
                 <Button size="sm" onClick={captureNote} disabled={capturing || !captureTitle.trim() || !captureContent.trim()} className="gap-2">

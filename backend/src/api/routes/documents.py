@@ -668,9 +668,7 @@ async def delete_document(document_id: str, http_request: Request) -> dict:
 
     if doc.file_type not in IMAGE_EXTENSIONS:
         try:
-            from src.services.vector_store.factory import get_vector_store
-            vs = get_vector_store()
-            await vs.delete("documents", [document_id])
+            await get_retriever().delete_document(document_id, doc.chunk_count or 0)
         except Exception as err:
             logger.warning(f"Vector store deletion warning for {document_id}: {err}")
 

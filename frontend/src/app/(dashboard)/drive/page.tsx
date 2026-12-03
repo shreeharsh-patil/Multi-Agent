@@ -147,7 +147,7 @@ export default function DrivePage() {
     return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-background animate-fade-in">
       <div>
-        <h1 className="text-3xl font-sans font-normal tracking-[-0.03em] text-[#26251e]">Google Drive</h1>
+        <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Google Drive</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Manage your Google Drive files
         </p>
@@ -179,7 +179,7 @@ export default function DrivePage() {
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-background animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="font-sans text-2xl font-normal tracking-[-0.03em] text-[#26251e] sm:text-3xl">Google Drive</h1>
+          <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Google Drive</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {files.length} file{files.length !== 1 ? 's' : ''} · Connected as {session?.user?.email}
           </p>

@@ -1,4 +1,6 @@
+import httpx
 import pytest
+from unittest.mock import AsyncMock, patch
 import asyncio
 from src.services.api_registry import ApiRegistry
 from src.tools.api_tool import ApiTool, api_tool
@@ -53,7 +55,9 @@ async def test_weather_capability_execution():
 @pytest.mark.asyncio
 async def test_crypto_capability_execution():
     """Verify BossAgent/ApiTool handles 'What is Bitcoin price right now?'."""
-    res = await api_tool.execute_with_fallback("crypto_price", {"asset": "bitcoin"})
+    live_payload = {"bitcoin": {"inr": 100.0, "usd": 1.0, "inr_24h_change": 0.5}}
+    with patch.object(api_tool, "execute_api", AsyncMock(return_value={"success": True, "data": live_payload})):
+        res = await api_tool.execute_with_fallback("crypto_price", {"asset": "bitcoin"})
     assert res["success"] is True
     assert res["api_id"] == "coingecko"
 
@@ -101,3 +105,25 @@ async def test_exchange_rate_capability_execution():
     assert norm["type"] == "exchange_rate"
     assert norm["target"] == "INR"
     assert norm["rate"] > 0
+
+
+@pytest.mark.asyncio
+async def test_unavailable_live_price_is_a_failure_not_an_invented_number():
+    with patch.object(api_tool, "execute_api", AsyncMock(return_value={"success": False, "status_code": 429})):
+        res = await api_tool.execute_with_fallback("crypto_price", {"asset": "bitcoin"})
+    assert res["success"] is False
+
+
+@pytest.mark.asyncio
+async def test_empty_params_do_not_erase_the_endpoint_query_string():
+    """httpx drops a URL's own query string when it is passed ``params={}``."""
+    seen = []
+
+    def respond(request):
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"ok": True})
+
+    real_client = httpx.AsyncClient
+    with patch("src.tools.api_tool.httpx.AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(respond))):
+        await api_tool.execute_api("open-meteo", "https://api.open-meteo.com/v1/forecast?latitude=15.3&longitude=74.1", {})
+    assert "latitude=15.3" in seen[0]

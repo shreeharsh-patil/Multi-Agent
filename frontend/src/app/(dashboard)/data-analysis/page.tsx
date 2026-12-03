@@ -440,7 +440,7 @@ export default function DataAnalysisPage() {
             <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20">
               <BarChart2 className="h-5 w-5" />
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Data Analysis Agent</h1>
+            <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Data Analysis Agent</h1>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             Upload CSV or Excel files for AI-powered insights, statistics, and interactive charts.
@@ -577,7 +577,7 @@ export default function DataAnalysisPage() {
                       <div key={col} className="px-4 py-3">
                         <div className="flex items-center justify-between mb-1.5">
                           <span className="text-xs font-semibold text-foreground truncate max-w-[160px]">{col}</span>
-                          <Badge variant={stat.numeric ? 'default' : 'secondary'} className="text-[10px] font-normal px-2 py-0">
+                          <Badge variant={stat.numeric ? 'default' : 'secondary'} className="text-xs font-normal px-2 py-0">
                             {stat.numeric ? 'numeric' : 'text'}
                           </Badge>
                         </div>
@@ -668,7 +668,7 @@ export default function DataAnalysisPage() {
                     })() : (
                       <p className="leading-relaxed">{msg.content}</p>
                     )}
-                    <p className={`text-[10px] mt-1.5 text-right ${msg.role === 'user' ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
+                    <p className={`text-xs mt-1.5 text-right ${msg.role === 'user' ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
                       {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </p>
                   </div>

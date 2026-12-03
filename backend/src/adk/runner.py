@@ -23,6 +23,7 @@ from google.genai import types
 
 from src.adk.agents import create_boss_agent
 from src.config import settings, split_gemini_api_keys
+from src.services.llm.model_catalog import resolved_model
 from src.utils.logger import logger
 
 SESSION_SERVICE = InMemorySessionService()
@@ -32,10 +33,24 @@ APP_NAME = "agentic"
 MAX_ADK_FAILOVER_ATTEMPTS = 5
 
 
-async def _events_with_timeout(events, timeout_seconds: float):
-    """Advance one ADK route on the current task with a hard deadline."""
-    async with asyncio.timeout(timeout_seconds):
+# A provider that has not produced anything by now is hung, not thinking.
+FIRST_EVENT_TIMEOUT_SECONDS = 35.0
+
+
+async def _events_with_timeout(events, timeout_seconds: float, first_event_seconds: float | None = None):
+    """Advance one ADK route on the current task with a hard deadline.
+
+    ``first_event_seconds`` fails over quickly from a silent provider without
+    shortening the budget of a route that is already working through tools.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_seconds
+    async with asyncio.timeout(min(timeout_seconds, first_event_seconds or timeout_seconds)) as limit:
+        waiting = True
         async for event in events:
+            if waiting:
+                waiting = False
+                limit.reschedule(deadline)
             yield event
 
 
@@ -65,6 +80,7 @@ def get_adk_status() -> dict[str, object]:
         settings.aiand_api_key,
         settings.nararouter_api_key,
         settings.kimi_api_key,
+        settings.cloudflare_account_id and settings.cloudflare_api_token,
     ))
     if not settings.adk_enabled:
         status = "disabled"
@@ -147,6 +163,16 @@ def _to_content(message: str) -> types.Content:
 _boss_agent = None
 _boss_agents_by_key: dict[str, object] = {}
 _fast_boss_agents_by_key: dict[str, object] = {}
+
+
+def _litellm_model(route) -> LiteLlm:
+    """Bind an OpenAI-compatible route to ADK through LiteLLM."""
+    arguments = {"model": f"{route.provider}/{route.model}", "api_key": route.api_key}
+    if route.api_base:
+        arguments["api_base"] = route.api_base
+    if route.provider == "groq":
+        arguments["reasoning_format"] = "hidden"
+    return LiteLlm(**arguments)
 
 
 def _is_native_google_search_tool(tool) -> bool:
@@ -234,7 +260,7 @@ def get_boss_agent(route=None, grounding_api_key: Optional[str] = None):
         grounding_model = None
         if grounding_api_key:
             grounding_model = Gemini(
-                model=settings.gemini_model,
+                model=resolved_model(None, settings.gemini_model),
                 client=genai.Client(api_key=grounding_api_key),
                 retry_options=types.HttpRetryOptions(initial_delay=1, attempts=2),
             )
@@ -245,15 +271,7 @@ def get_boss_agent(route=None, grounding_api_key: Optional[str] = None):
                 retry_options=types.HttpRetryOptions(initial_delay=1, attempts=2),
             )
         else:
-            lite_llm_args = {
-                "model": f"{route.provider}/{route.model}",
-                "api_key": route.api_key,
-            }
-            if route.api_base:
-                lite_llm_args["api_base"] = route.api_base
-            if route.provider == "groq":
-                lite_llm_args["reasoning_format"] = "hidden"
-            primary_model = LiteLlm(**lite_llm_args)
+            primary_model = _litellm_model(route)
         _apply_adk_models(boss, primary_model, grounding_model)
         _boss_agents_by_key[cache_key] = boss
         logger.info("ADK BossAgent initialized with rotated %s provider credentials", route.provider)
@@ -274,15 +292,7 @@ def get_fast_boss_agent(route):
                 retry_options=types.HttpRetryOptions(initial_delay=1, attempts=2),
             )
         else:
-            lite_llm_args = {
-                "model": f"{route.provider}/{route.model}",
-                "api_key": route.api_key,
-            }
-            if route.api_base:
-                lite_llm_args["api_base"] = route.api_base
-            if route.provider == "groq":
-                lite_llm_args["reasoning_format"] = "hidden"
-            model = LiteLlm(**lite_llm_args)
+            model = _litellm_model(route)
         _fast_boss_agents_by_key[cache_key] = LlmAgent(
             name="boss_agent",
             model=model,
@@ -290,6 +300,8 @@ def get_fast_boss_agent(route):
             instruction=(
                 "You are Boss Agent. Answer greetings and ordinary conversational questions "
                 "directly, accurately, and concisely. Do not claim to have searched the web. "
+                "The wider assistant can search the web, create and edit images, read files, and use "
+                "Google services when asked, so never say those abilities do not exist. "
                 "This compact route is used only when no tools, documents, current information, "
                 "or specialist delegation are required."
             ),
@@ -362,6 +374,9 @@ def _get_content_piece(event) -> str:
         if parts:
             pieces = []
             for p in parts:
+                # Model reasoning arrives as "thought" parts; it is not answer text.
+                if getattr(p, "thought", None) is True:
+                    continue
                 text = getattr(p, "text", None)
                 if text is not None:
                     pieces.append(str(text))
@@ -481,14 +496,110 @@ def _extract_function_tool_citations(event) -> list[dict[str, str]]:
         if not function_response:
             continue
         tool_name = str(_field(function_response, "name", "") or "").lower()
-        if not any(marker in tool_name for marker in ("search", "scrape", "reader")):
-            continue
         payload = _field(function_response, "response")
+        if tool_name == "consult_specialists":
+            # Only structured citations count; URLs written inside a
+            # specialist's prose are model text, not retrieved evidence.
+            for report in (_field(payload, "reports") or []):
+                for source in (_field(report, "citations") or []):
+                    url = str(_field(source, "url") or "")
+                    if url and url not in seen_urls:
+                        seen_urls.add(url)
+                        citations.append({"file_name": str(_field(source, "title") or url), "text": url, "url": url})
+            continue
+        if not any(marker in tool_name for marker in ("search", "scrape", "reader", "weather")):
+            continue
+        if tool_name.endswith(("knowledge_search", "memory_search")):
+            # Private documents and memories are not external web evidence.
+            continue
         for citation in _citations_from_search_text(_flatten_tool_payload(payload)):
             if citation["url"] not in seen_urls:
                 seen_urls.add(citation["url"])
                 citations.append(citation)
     return citations
+
+
+_TOOL_LABELS = {
+    "web_search": "Searching the web",
+    "google_search": "Searching Google",
+    "scrape_page": "Reading a page",
+    "fetch_live_weather": "Checking live weather",
+    "calculator": "Calculating",
+    "generate_image": "Creating an image",
+    "consult_specialists": "Consulting specialists",
+    "knowledge_search": "Searching your documents",
+    "memory_search": "Recalling memory",
+    "memory_store": "Saving to memory",
+    "calendar_list": "Checking your calendar",
+    "calendar_create": "Creating a calendar event",
+    "contacts_list": "Looking up contacts",
+    "drive_list": "Browsing Google Drive",
+    "drive_read": "Reading from Google Drive",
+    "drive_read_file": "Reading from Google Drive",
+    "drive_upload": "Saving to Google Drive",
+    "drive_delete": "Deleting from Google Drive",
+}
+_TOOL_DETAIL_FIELDS = ("query", "url", "city", "expression", "prompt", "specialists", "summary", "file_name", "file_id_or_name")
+_GENERATED_IMAGE_RE = re.compile(r"!\[[^\]]*\]\((/api/documents/[^)\s]+)\)")
+
+
+def _tool_activity_events(event) -> list[dict]:
+    """Describe real tool calls and results so the UI can show live progress."""
+    if getattr(event, "partial", False):
+        return []
+    activity: list[dict] = []
+    for part in _field(_field(event, "content"), "parts") or []:
+        call = _field(part, "function_call") or _field(part, "functionCall")
+        response = _field(part, "function_response") or _field(part, "functionResponse")
+        source = call or response
+        if not source:
+            continue
+        name = str(_field(source, "name", "") or "").removeprefix("_adk_")
+        if not name or name == "transfer_to_agent":
+            continue
+        data = {
+            "id": str(_field(source, "id", "") or name),
+            "tool": name,
+            "label": _TOOL_LABELS.get(name, name.replace("_", " ").capitalize()),
+        }
+        if call:
+            arguments = _field(call, "args") or {}
+            detail = next((arguments[field] for field in _TOOL_DETAIL_FIELDS if arguments.get(field)), "")
+            if isinstance(detail, (list, tuple)):
+                detail = ", ".join(str(item) for item in detail)
+            activity.append({"event": "tool_call", "data": {**data, "detail": str(detail)[:160]}})
+        else:
+            payload = _field(response, "response") or {}
+            failed = isinstance(payload, dict) and (payload.get("status") == "error" or bool(payload.get("error")))
+            activity.append({"event": "tool_result", "data": {**data, "ok": not failed}})
+    return activity
+
+
+def _extract_generated_images(event) -> list[str]:
+    """Collect image Markdown produced by the image tool, never by the model."""
+    images: list[str] = []
+    for part in _field(_field(event, "content"), "parts") or []:
+        response = _field(part, "function_response") or _field(part, "functionResponse")
+        if not response or str(_field(response, "name", "")) != "generate_image":
+            continue
+        payload = _field(response, "response")
+        markdown = str(_field(payload, "image_markdown") or "") if payload else ""
+        if _GENERATED_IMAGE_RE.search(markdown):
+            images.append(markdown)
+    return images
+
+
+def missing_image_markdown(output: str, images: list[str]) -> str:
+    """Return image Markdown the final answer left out.
+
+    Models paraphrase or drop links, so the picture is attached by the runtime
+    rather than depending on the model to copy an ID correctly.
+    """
+    present = set(_GENERATED_IMAGE_RE.findall(output or ""))
+    absent = [image for image in images if _GENERATED_IMAGE_RE.search(image).group(1) not in present]
+    if not absent:
+        return ""
+    return ("\n\n" if (output or "").strip() else "") + "\n\n".join(absent)
 
 
 def _format_agent_trace(node_name: str, event_type: str, has_content: bool) -> dict:
@@ -642,6 +753,9 @@ async def process_message(
         if final_event:
             output = _get_content_piece(final_event)
 
+        images = [image for event in events for image in _extract_generated_images(event)]
+        output += missing_image_markdown(output, images)
+
         if not output.strip():
             raise RuntimeError("ADK returned an empty final response")
 
@@ -672,6 +786,7 @@ async def process_message(
         return {
             "output": output,
             "citations": citations,
+            "images": images,
             "agent_traces": agent_traces,
             "events_count": len(events),
         }
@@ -889,7 +1004,7 @@ async def _fallback_process_message(
                     output = (
                         f"### 💱 Real-Time Foreign Exchange Rate\n"
                         f"- **1 {base}** = **₹{rate:.2f} {target}**\n\n"
-                        f"Source: [Frankfurter API](https://api.frankfurter.app)"
+                        f"Source: [Frankfurter API](https://api.frankfurter.dev/v1)"
                     )
                     return {
                         "output": output,
@@ -906,7 +1021,7 @@ async def _fallback_process_message(
                         f"- **IP Address**: `{ip}`\n"
                         f"- **ISP**: {isp}\n"
                         f"- **Location**: {loc}\n\n"
-                        f"Source: [Ipify](https://api.ipify.org)"
+                        f"Source: [ipwho.is](https://ipwho.is)"
                     )
                     return {
                         "output": output,
@@ -997,6 +1112,7 @@ async def process_message_stream(
     # Try ADK routes in sequence.  A retry is safe only before answer text has
     # reached the client; otherwise re-running could duplicate a partial reply.
     emitted_answer_text = False
+    images: list[str] = []
     route = None
     grounding_route = None
     try:
@@ -1022,6 +1138,7 @@ async def process_message_stream(
                 run_config=RunConfig(streaming_mode=StreamingMode.SSE),
             ),
             route_timeout,
+            first_event_seconds=FIRST_EVENT_TIMEOUT_SECONDS,
         ):
             event_type = type(event).__name__
             agent_id = event.node_name if hasattr(event, "node_name") else "unknown"
@@ -1037,6 +1154,14 @@ async def process_message_stream(
             if agent_id != current_agent:
                 current_agent = agent_id
                 yield {"event": "agent", "data": {"agent_id": agent_id}}
+
+            for tool_event in _tool_activity_events(event):
+                yield tool_event
+            new_images = _extract_generated_images(event)
+            if new_images:
+                images.extend(new_images)
+                # A retry after this point would generate the picture again.
+                emitted_answer_text = True
 
             # High-level ADK progress events (Phase 13)
             node_lower = str(agent_id).lower()
@@ -1095,7 +1220,7 @@ async def process_message_stream(
                     final_response_output = content_piece
 
         final_output = final_response_output or accumulated_content
-        if not final_output.strip():
+        if not final_output.strip() and not images:
             raise RuntimeError("ADK stream ended without a final response")
 
         # Some providers emit only an aggregated final event and no partials.
@@ -1103,12 +1228,17 @@ async def process_message_stream(
             emitted_answer_text = True
             yield {"event": "chunk", "data": {"text": final_output}}
 
+        image_text = missing_image_markdown(final_output, images)
+        if image_text:
+            yield {"event": "chunk", "data": {"text": image_text}}
+
         yield {
             "event": "completed",
             "data": {
-                "output": final_output,
+                "output": final_output + image_text,
                 "conversation_id": conversation_id,
                 "citations": citations,
+                "images": images,
             },
         }
         from src.services.llm.adk_model_rotator import adk_model_rotator
@@ -1145,6 +1275,11 @@ async def process_message_stream(
                     yield retry_event
             return
         logger.warning("All ADK stream provider/key failover attempts failed: %s", e)
+        if images:
+            # The picture exists even though the closing sentence failed.
+            output = "\n\n".join(images)
+            yield {"event": "completed", "data": {"output": output, "conversation_id": conversation_id, "citations": [], "images": images}}
+            return
         output = "Google ADK could not complete this request after trying the configured provider and API-key routes."
         yield {"event": "error", "data": {"error": output, "conversation_id": conversation_id}}
         yield {"event": "completed", "data": {"output": output, "conversation_id": conversation_id, "citations": []}}
@@ -1307,7 +1442,7 @@ async def _fallback_process_message_stream(
                     output = (
                         f"### 💱 Real-Time Foreign Exchange Rate\n"
                         f"- **1 {base}** = **₹{rate:.2f} {target}**\n\n"
-                        f"Source: [Frankfurter API](https://api.frankfurter.app)"
+                        f"Source: [Frankfurter API](https://api.frankfurter.dev/v1)"
                     )
                     words = output.split(" ")
                     for i in range(0, len(words), 3):
@@ -1328,7 +1463,7 @@ async def _fallback_process_message_stream(
                         f"- **IP Address**: `{ip}`\n"
                         f"- **ISP**: {isp}\n"
                         f"- **Location**: {loc}\n\n"
-                        f"Source: [Ipify](https://api.ipify.org)"
+                        f"Source: [ipwho.is](https://ipwho.is)"
                     )
                     words = output.split(" ")
                     for i in range(0, len(words), 3):

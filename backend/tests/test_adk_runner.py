@@ -111,7 +111,7 @@ def test_stale_provider_models_are_migrated():
 
     assert configured.openrouter_model == "nvidia/nemotron-3-ultra-550b-a55b:free"
     assert configured.groq_model == "qwen/qwen3.8-27b"
-    assert configured.aiand_model == "qwen/qwen3.6-27b"
+    assert configured.aiand_model == "qwen/qwen3.8-27b"
 
 
 @pytest.mark.asyncio

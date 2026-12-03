@@ -6,10 +6,9 @@ import { useSession } from 'next-auth/react'
 import Image from 'next/image'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
 import { api } from '@/lib/api'
-import { Send, User, Paperclip, FileText, ImageIcon, X, Loader2, Upload, Mic, Volume2, Square, CheckCircle2, ChevronDown, Copy, RefreshCw, Pencil, AlertCircle, Terminal, MoreHorizontal, ArrowLeft } from 'lucide-react'
+import { ArrowUp, Paperclip, FileText, ImageIcon, X, Loader2, Upload, Mic, Volume2, Square, CheckCircle2, ChevronDown, Copy, RefreshCw, Pencil, AlertCircle, MoreHorizontal, ArrowLeft, Globe } from 'lucide-react'
+import { toast } from 'sonner'
 import type { AgentId, DocumentInfo } from '@shared/types'
 import { CodePreviewButton, CodeSandbox, type CodeSandboxProps } from '@/components/code-sandbox'
 import { CodePreviewPanel } from '@/components/code-preview-panel'
@@ -23,22 +22,16 @@ import { ImagePreviewCard } from '@/components/image-preview-card'
 import { MermaidWorkspace, repairMermaidMarkdown } from '@/components/mermaid-workspace'
 import { clearAccessToken, getAccessToken, setAccessToken } from '@/lib/auth-store'
 import { downloadSecureFile } from '@/lib/download'
-
-const typingKeyframes = `
-@keyframes typing-dot {
-  0%, 40%, 100% { opacity: 0.3; transform: translateY(0); }
-  20% { opacity: 1; transform: translateY(-3px); }
-}
-.typing-dot {
-  animation: typing-dot 1.4s ease-in-out infinite;
-}
-`
-
-
-
+import { ActivityTimeline } from '@/components/chat/activity-timeline'
+import { AgentPicker } from '@/components/chat/agent-picker'
+import { AttachmentChip } from '@/components/chat/attachment-chip'
+import { AttachmentThumbnail } from '@/components/chat/attachment-thumbnail'
+import { ChatEmptyState } from '@/components/chat/chat-empty-state'
+import { CodeBlock } from '@/components/chat/code-block'
+import { QUEUED_PROMPT_KEY, agentDisplayName, applyToolEvent, settleActivity, stageMessage, type ActivityStep } from '@/lib/chat-activity'
 
 const agents = [
-  { id: 'auto', name: 'BossAgent (Executive)' },
+  { id: 'auto', name: 'Auto' },
   { id: 'image', name: 'Image Generation Agent' },
   { id: 'knowledge', name: 'Knowledge Agent' },
   { id: 'drive', name: 'Drive Agent' },
@@ -91,6 +84,7 @@ type SentAttachment = {
   driveWebViewLink?: string
 }
 
+const SUPPORTED_FILE = /\.(pdf|docx|pptx|txt|md|png|jpe?g|webp|gif)$/i
 const isImageExt = (name: string) => /\.(png|jpg|jpeg|webp|gif|svg|bmp)$/i.test(name)
 const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'
 
@@ -162,6 +156,8 @@ function ChatContent() {
     error?: boolean
     requestId?: string
     agentId?: string
+    activity?: ActivityStep[]
+    status?: string
     attachments?: Array<{ name: string; size: number; documentId?: string; driveFileId?: string; driveWebViewLink?: string }>
     citations?: Array<{
       file_name?: string
@@ -175,6 +171,7 @@ function ChatContent() {
       chunk_index?: number
     }>
   }>>([])
+  const [conversationId, setConversationId] = useState<string>()
   const [input, setInput] = useState('')
   const [selectedAgent, setSelectedAgent] = useState<string>('auto')
   const [customAgents, setCustomAgents] = useState<Array<{ id: string; name: string }>>([])
@@ -238,9 +235,6 @@ function ChatContent() {
   const [speakingId, setSpeakingId] = useState<string | null>(null)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [sending, setSending] = useState(false)
-  const [chatDebug, setChatDebug] = useState<{ requestId?: string; status: string; agent?: string; step?: string; startedAt: number; error?: string } | null>(null)
-  const [showDebugPanel] = useState(false)
-  const [orchestration, setOrchestration] = useState<{ complexity?: string; domain?: string; agents: Array<{ agent_id: string; label: string; reason?: string; status?: 'queued' | 'working' | 'complete' | 'failed' }> } | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
@@ -276,27 +270,40 @@ function ChatContent() {
     if (vp) vp.scrollTo({ top: vp.scrollHeight, behavior })
   }, [getScrollViewport])
 
+  // Follow new content only while the reader is at the bottom. The position is
+  // tracked on scroll, because measuring after a tall reply has rendered would
+  // already look like the reader had scrolled away.
+  const followRef = useRef(true)
+  const hasMessages = messages.length > 0
   useEffect(() => {
-    // Only auto-follow new messages when already near the bottom, so we don't
-    // yank the view away while the user is reading scrollback.
-    const vp = getScrollViewport()
-    if (!vp) return
-    const nearBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight < 120
-    if (nearBottom) scrollToBottom('auto')
-  }, [messages, getScrollViewport, scrollToBottom])
+    const content = getScrollViewport()?.firstElementChild
+    if (!content) return
+    followRef.current = true
+    const observer = new ResizeObserver(() => {
+      if (followRef.current) scrollToBottom('auto')
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [hasMessages, conversationId, getScrollViewport, scrollToBottom])
 
   // Toggle the scroll-to-bottom button based on scroll position.
   useEffect(() => {
     const vp = getScrollViewport()
     if (!vp) return
+    let lastTop = vp.scrollTop
     const onScroll = () => {
       const distance = vp.scrollHeight - vp.scrollTop - vp.clientHeight
+      // Growing content also raises the distance, so only an upward move means
+      // the reader wants to stay where they are.
+      if (distance < 80) followRef.current = true
+      else if (vp.scrollTop < lastTop) followRef.current = false
+      lastTop = vp.scrollTop
       setShowScrollToBottom(distance > 200)
     }
     vp.addEventListener('scroll', onScroll)
     onScroll()
     return () => vp.removeEventListener('scroll', onScroll)
-  }, [getScrollViewport])
+  }, [getScrollViewport, hasMessages])
 
   const uploadAttachment = useCallback(async (att: Attachment): Promise<Attachment> => {
     setAttachments((prev) => prev.map((a) => a.id === att.id ? { ...a, status: 'uploading', progress: 0 } : a))
@@ -543,7 +550,6 @@ function ChatContent() {
     window.speechSynthesis?.cancel()
   }, [])
 
-  const [conversationId, setConversationId] = useState<string>()
   // Track which conversationIds we created locally this session so we don't
   // re-fetch and overwrite in-progress streaming messages.
   const locallyCreatedIds = useRef<Set<string>>(new Set())
@@ -564,17 +570,22 @@ function ChatContent() {
   // and refreshes. Keyed by conversation id ("new" for a fresh chat).
   const draftKey = `chat-draft:${conversationId ?? 'new'}`
   const draftRestoredRef = useRef<string | null>(null)
+  const queuedPromptRef = useRef<string | null>(null)
   useEffect(() => {
     // Restore the saved draft once per conversation switch.
     if (draftRestoredRef.current === draftKey) return
     draftRestoredRef.current = draftKey
     try {
-      const saved = localStorage.getItem(draftKey)
-      setInput(saved ?? '')
+      const queued = conversationId ? null : sessionStorage.getItem(QUEUED_PROMPT_KEY)
+      if (queued) {
+        sessionStorage.removeItem(QUEUED_PROMPT_KEY)
+        queuedPromptRef.current = queued
+      }
+      setInput(queued ?? localStorage.getItem(draftKey) ?? '')
     } catch {
       // localStorage may be unavailable (private mode); ignore.
     }
-  }, [draftKey])
+  }, [draftKey, conversationId])
   useEffect(() => {
     try {
       if (input.trim()) localStorage.setItem(draftKey, input)
@@ -676,7 +687,9 @@ function ChatContent() {
     }).catch(() => {})
     api.agents.list().then((res) => {
       if (res.success && res.data) {
-        setCustomAgents(res.data.filter((agent) => agent.custom).map((agent) => ({ id: agent.id, name: agent.name })))
+        // Every specialist can be chosen, not only the short built-in list.
+        const builtIn = new Set(agents.map((agent) => agent.id))
+        setCustomAgents(res.data.filter((agent) => !builtIn.has(agent.id)).map((agent) => ({ id: agent.id, name: agent.name })))
       } else {
         console.warn('Failed to load agents:', res.error)
       }
@@ -718,7 +731,9 @@ function ChatContent() {
         if (res.success && res.data) {
           const conv = res.data
           setChatTitle(conv.title || '')
-          if (conv.agentId) setSelectedAgent(conv.agentId)
+          // The stored agent is whichever one answered last, not the user's
+          // choice. Reusing it would stop follow-ups from being routed.
+          setSelectedAgent('auto')
           if (Array.isArray(conv.messages)) {
             setMessages(
               conv.messages.map((m: any, idx: number) => ({
@@ -815,8 +830,6 @@ function ChatContent() {
 
     sendingRef.current = true
     setSending(true)
-    setOrchestration(null)
-    setChatDebug({ status: 'connecting', step: 'frontend_request', startedAt: Date.now() })
 
     // NextAuth and the backend use different JWTs. The bridge exchanges the
     // Google session in the background, but a user can press Send before that
@@ -840,7 +853,6 @@ function ChatContent() {
         content: message,
         error: true,
       }])
-      setChatDebug((current) => current ? { ...current, status: 'error', step: 'authentication', error: message } : current)
       sendingRef.current = false
       setSending(false)
       return
@@ -851,6 +863,7 @@ function ChatContent() {
     // (e.g. added programmatically) or previously errored.
     // On regenerate there are no new attachments to process.
     const uploadedAttachments: SentAttachment[] = [...retryAttachments]
+    const failedUploads: string[] = []
     if (!isRegenerate) {
       for (const att of attachments) {
         let updated: Attachment
@@ -862,6 +875,10 @@ function ChatContent() {
         } else {
           updated = await uploadAttachment(att)
         }
+        if (!updated.documentId) {
+          failedUploads.push(att.file.name)
+          continue
+        }
         uploadedAttachments.push({
           name: att.file.name,
           size: att.file.size,
@@ -869,6 +886,13 @@ function ChatContent() {
           driveFileId: updated.driveFileId,
           driveWebViewLink: updated.driveWebViewLink,
         })
+      }
+      if (failedUploads.length) {
+        // Answering without the file would look like the assistant ignored it.
+        toast.error(`${failedUploads.join(', ')} could not be uploaded. Retry or remove it, then send again.`)
+        sendingRef.current = false
+        setSending(false)
+        return
       }
       attachments.forEach((att) => { if (att.previewUrl) URL.revokeObjectURL(att.previewUrl) })
       setAttachments([])
@@ -889,6 +913,7 @@ function ChatContent() {
 
     // Add placeholder assistant message (will be updated incrementally via SSE)
     const assistantId = crypto.randomUUID()
+    followRef.current = true
     setMessages((prev) => [...prev, { id: assistantId, role: 'assistant', content: '' }])
 
     // Fresh AbortController for this request so Stop can cancel it.
@@ -952,7 +977,6 @@ function ChatContent() {
       }
 
       streamingAttempted = true
-      setChatDebug((current) => current ? { ...current, status: 'connected', step: 'sse_open' } : current)
 
       const reader = streamResponse.body?.getReader()
       if (!reader) throw new Error('No reader available')
@@ -971,7 +995,7 @@ function ChatContent() {
                 const timeout = new Error('The chat response timed out while waiting for data.')
                 timeout.name = 'StreamTimeout'
                 reject(timeout)
-              }, 75000)
+              }, 160000)
             }),
           ])
         } finally {
@@ -1021,34 +1045,25 @@ function ChatContent() {
 
             if (currentEvent === 'start' && data.request_id) {
                 streamRequestId = data.request_id
-                setChatDebug((current) => current ? { ...current, requestId: data.request_id, status: 'streaming', step: 'api_start' } : current)
             } else if (currentEvent === 'chunk' && data.text) {
-                setChatDebug((current) => current ? { ...current, status: 'streaming', step: 'response_chunk' } : current)
                 accumulatedContent += data.text
                 // Schedule a single visual update per frame
                 if (frameId === null) {
                   frameId = requestAnimationFrame(flushState)
                 }
-            } else if (currentEvent === 'plan' && Array.isArray(data.agents)) {
-                setOrchestration({
-                  complexity: data.complexity,
-                  domain: data.domain,
-                  agents: data.agents.map((agent: any) => ({ ...agent, status: 'queued' })),
-                })
-            } else if (currentEvent === 'agent_started' && data.agent_id) {
-                setChatDebug((current) => current ? { ...current, agent: data.agent_id, step: 'agent_started' } : current)
-                setOrchestration((current) => current ? {
-                  ...current,
-                  agents: current.agents.map((agent) => agent.agent_id === data.agent_id ? { ...agent, status: 'working' } : agent),
-                } : current)
-            } else if (currentEvent === 'agent_complete' && data.agent_id) {
-                setChatDebug((current) => current ? { ...current, agent: data.agent_id, step: 'agent_complete' } : current)
-                setOrchestration((current) => current ? {
-                  ...current,
-                  agents: current.agents.map((agent) => agent.agent_id === data.agent_id ? { ...agent, status: data.success ? 'complete' : 'failed' } : agent),
-                } : current)
+            } else if (currentEvent === 'tool_call' || currentEvent === 'tool_result') {
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === assistantId
+                      ? { ...msg, activity: applyToolEvent(msg.activity || [], currentEvent, data) }
+                      : msg,
+                  ),
+                )
+            } else if (stageMessage(currentEvent)) {
+                setMessages((prev) =>
+                  prev.map((msg) => msg.id === assistantId ? { ...msg, status: stageMessage(currentEvent) } : msg),
+                )
             } else if (currentEvent === 'agent' && data.agent_id) {
-                setChatDebug((current) => current ? { ...current, agent: data.agent_id, step: 'agent' } : current)
                 setMessages((prev) =>
                   prev.map((msg) =>
                     msg.id === assistantId
@@ -1057,7 +1072,6 @@ function ChatContent() {
                   ),
                 )
             } else if (currentEvent === 'complete' && data.conversation_id) {
-                setChatDebug((current) => current ? { ...current, status: 'complete', step: 'response_complete' } : current)
                 streamCompleted = true
                 newConvId = data.conversation_id
                 // Mark this id as locally created so we don't refetch it
@@ -1086,7 +1100,6 @@ function ChatContent() {
                 // after an error marker. Keep the diagnostic pending instead
                 // of overwriting the assistant bubble immediately.
                 streamServerError = String(data.error)
-                setChatDebug((current) => current ? { ...current, status: 'error', step: 'server_error', error: data.error } : current)
                 if (frameId !== null) cancelAnimationFrame(frameId)
             }
           } catch (parseError) {
@@ -1218,7 +1231,6 @@ function ChatContent() {
         streamOpened: streamingAttempted,
         streamServerError: streamServerError || undefined,
       })
-      setChatDebug((current) => current ? { ...current, status: 'error', step: 'request_error', error: errorMessage } : current)
 
       setMessages((prev) =>
         prev.map((msg) =>
@@ -1235,13 +1247,23 @@ function ChatContent() {
     } finally {
       sendingRef.current = false
       setSending(false)
-      setOrchestration(null)
+      const settle = (msg: (typeof messages)[number]) => msg.id === assistantId
+        ? { ...msg, status: undefined, activity: settleActivity(msg.activity, streamCompleted) }
+        : msg
+      setMessages((prev) => prev.map(settle))
       abortControllerRef.current = null
       // Refresh side-panel document list and sidebar conversation history on send completion
       window.dispatchEvent(new Event('refresh-documents-list'))
       window.dispatchEvent(new Event('refresh-conversations-list'))
     }
   }, [input, attachments, uploadAttachment, conversationId, selectedAgent, teamMode, teamAgents, selectedWorkspace, googleAccessToken, googleRefreshToken, ensureBackendAuth])
+
+  // Send the question typed on the Home page as soon as the session is ready.
+  useEffect(() => {
+    if (!queuedPromptRef.current || queuedPromptRef.current !== input || sessionStatus !== 'authenticated') return
+    queuedPromptRef.current = null
+    void handleSend()
+  }, [input, sessionStatus, handleSend])
 
   // Stop an in-flight streaming generation.
   const handleStop = useCallback(() => {
@@ -1297,7 +1319,11 @@ function ChatContent() {
   }, [editText, handleSend])
 
   const addFiles = useCallback((files: FileList | File[]) => {
-    const fileArray = Array.from(files)
+    const fileArray = Array.from(files).filter((file) => SUPPORTED_FILE.test(file.name))
+    if (fileArray.length < files.length) {
+      toast.error('Some files were skipped. Use PDF, DOCX, PPTX, TXT, MD, PNG, JPG, WEBP or GIF.')
+    }
+    if (!fileArray.length) return
     const newAttachments: Attachment[] = fileArray.map((file) => ({
       id: crypto.randomUUID(),
       file,
@@ -1355,6 +1381,17 @@ function ChatContent() {
       attachmentsRef.current.forEach((a) => { if (a.previewUrl) URL.revokeObjectURL(a.previewUrl) })
     }
   }, [])
+
+  const retryAttachment = (id: string) => {
+    const att = attachments.find((item) => item.id === id)
+    if (att) uploadPromises.current.set(id, uploadAttachment(att))
+  }
+
+  const handlePaste = (e: React.ClipboardEvent) => {
+    if (sending || !e.clipboardData.files.length) return
+    e.preventDefault()
+    addFiles(e.clipboardData.files)
+  }
 
   const removeAttachment = (id: string) => {
     setAttachments((prev) => {
@@ -1424,7 +1461,6 @@ function ChatContent() {
 
   return (
     <>
-    <style>{typingKeyframes}</style>
     <div
       ref={containerRef}
       className={`relative flex h-full min-h-0 w-full min-w-0 gap-0 overflow-hidden bg-background animate-fade-in ${isResizing ? 'select-none cursor-col-resize' : ''}`}
@@ -1447,7 +1483,7 @@ function ChatContent() {
             <div className="text-center p-8 border border-dashed border-primary rounded-[12px] max-w-sm mx-4 bg-card shadow-xs">
               <Upload className="h-10 w-10 mx-auto mb-3 text-primary animate-bounce" />
               <p className="text-sm font-semibold text-[#26251e]">Drop files here to upload</p>
-              <p className="text-[11px] text-muted-foreground mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 We support PDF, DOCX, PPTX, TXT, MD, PNG, JPG, WEBP
               </p>
             </div>
@@ -1501,7 +1537,7 @@ function ChatContent() {
             >
               <Bot className="h-3.5 w-3.5" />
               <span className="text-xs hidden sm:inline">Teamwork</span>
-              <span className="hidden sm:inline rounded bg-[#1f8a65]/10 px-1 py-0.5 text-[9px] font-bold text-[#1f8a65]">BETA</span>
+              <span className="hidden sm:inline rounded bg-[#1f8a65]/10 px-1 py-0.5 text-xs font-bold text-[#1f8a65]">BETA</span>
             </Button>
             <Button
               variant="ghost"
@@ -1521,7 +1557,7 @@ function ChatContent() {
                 <select
                   value={selectedAgent}
                   onChange={(e) => setSelectedAgent(e.target.value)}
-                  className="h-8 rounded-[8px] bg-card border border-border pl-2 sm:pl-3 pr-6 sm:pr-8 text-[10px] sm:text-xs font-semibold text-[#26251e] focus:outline-none hover:bg-secondary/60 transition-all cursor-pointer appearance-none shadow-2xs w-[120px] sm:w-[160px] font-sans"
+                  className="h-8 rounded-[8px] bg-card border border-border pl-2 sm:pl-3 pr-6 sm:pr-8 text-xs sm:text-xs font-semibold text-[#26251e] focus:outline-none hover:bg-secondary/60 transition-all cursor-pointer appearance-none shadow-2xs w-[120px] sm:w-[160px] font-sans"
                 >
                   {agents.concat(customAgents).map((agent) => (
                     <option key={agent.id} value={agent.id}>
@@ -1545,37 +1581,9 @@ function ChatContent() {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-[#26251e]">Voice mode active</p>
-                <p className="text-[10px] text-muted-foreground truncate">Speak by pressing the mic button. Agent answers will be spoken back.</p>
+                <p className="text-xs text-muted-foreground truncate">Speak by pressing the mic button. Agent answers will be spoken back.</p>
               </div>
             </div>
-          </div>
-        )}
-
-        {showDebugPanel && (
-          <div className="mx-3 sm:mx-6 mt-3 rounded-xl border border-border bg-card p-3 shadow-xs text-xs font-mono">
-            <div className="flex items-center justify-between border-b border-border pb-2 mb-2 font-sans">
-              <span className="font-semibold text-foreground flex items-center gap-2">
-                <Terminal className="h-4 w-4 text-primary" /> Developer Debug Panel & System State
-              </span>
-              <Badge variant="outline" className="text-[10px] uppercase font-mono">
-                State: {chatDebug?.status === 'complete' ? 'SUCCESS' : chatDebug?.status === 'error' ? 'FAILED_WITH_REASON' : sending ? 'RUNNING' : 'IDLE'}
-              </Badge>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-muted-foreground">
-              <div><span className="text-foreground font-medium">Status:</span> {chatDebug?.status || 'idle'}</div>
-              <div><span className="text-foreground font-medium">Step:</span> {chatDebug?.step || 'idle'}</div>
-              <div><span className="text-foreground font-medium">Active Agent:</span> {chatDebug?.agent || selectedAgent || 'orchestrator'}</div>
-              <div><span className="text-foreground font-medium">Request ID:</span> {chatDebug?.requestId ? chatDebug.requestId.slice(0, 8) + '...' : '—'}</div>
-              <div><span className="text-foreground font-medium">Domain:</span> {orchestration?.domain || 'general'}</div>
-              <div><span className="text-foreground font-medium">Complexity:</span> {orchestration?.complexity || 'standard'}</div>
-              <div><span className="text-foreground font-medium">Specialists:</span> {orchestration?.agents?.length || 0}</div>
-              <div><span className="text-foreground font-medium">Elapsed:</span> {chatDebug?.startedAt ? `${Math.max(0, Date.now() - chatDebug.startedAt)}ms` : '0ms'}</div>
-            </div>
-            {chatDebug?.error && (
-              <div className="mt-2 text-destructive bg-destructive/10 p-2 rounded-md font-sans text-xs">
-                ⚠️ Error: {chatDebug.error}
-              </div>
-            )}
           </div>
         )}
 
@@ -1614,91 +1622,40 @@ function ChatContent() {
               </div>
             </div>
           ) : messages.length === 0 ? (
-            <div 
-              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.dataTransfer?.files?.length) {
-                  handleFileSelect({ target: { files: e.dataTransfer.files } } as any);
-                }
-              }}
-                className="flex h-full w-full min-w-0 flex-col items-center justify-center overflow-y-auto bg-background p-4 text-center scrollbar-thin select-none sm:p-8"
-            >
-              <div className="max-w-xl w-full flex flex-col items-center justify-center space-y-6 py-8">
-                {/* Logo & Welcoming Header */}
-                <div className="space-y-3">
-                  <div className="flex justify-center">
-                    <div className="h-16 w-16 flex items-center justify-center transition-transform hover:scale-105 duration-300">
-                      <Image src="/developer-avatar.png" alt="Agents Logo" width={64} height={64} className="h-16 w-16 object-contain" />
-                    </div>
-                  </div>
-                  <h1 className="text-2xl sm:text-4xl font-semibold tracking-tight text-[#26251e] font-sans">
-                    What can I help you build or learn today?
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground/80 max-w-md mx-auto leading-relaxed font-sans">
-                    Ask a question, analyze documents, write code, or run multi-agent research in a calm, distraction-free workspace.
-                  </p>
-                </div>
-
-                {/* 5 Small Subtle Suggested Prompts */}
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-2 max-w-lg mx-auto">
-                  {[
-                    "Explain Operating Systems",
-                    "Summarize my PDF",
-                    "Generate Exam Notes",
-                    "Create Flashcards",
-                    "Research Quantum Computing",
-                  ].map((promptText) => (
-                    <button
-                      key={promptText}
-                      onClick={() => handleSuggestionClick(promptText)}
-                      className="text-xs bg-secondary/70 hover:bg-secondary border border-border/80 text-foreground px-3.5 py-1.5 rounded-full transition-all duration-200 cursor-pointer font-medium hover:border-primary/40 shadow-2xs hover:scale-[1.02] active:scale-[0.98]"
-                    >
-                      {promptText}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <ChatEmptyState name={session?.user?.name?.split(' ')[0]} onPick={handleSuggestionClick} />
           ) : (
             <ScrollArea
               ref={scrollRef}
               className="h-full w-full min-w-0 overflow-x-hidden px-2 py-3 sm:px-6 sm:py-6"
               viewportClassName="overflow-x-hidden [&>div]:!block [&>div]:w-full [&>div]:min-w-0 [&>div]:max-w-full"
             >
-              <div className="mx-auto w-full min-w-0 max-w-full space-y-6 overflow-x-hidden">
+              <div className="mx-auto w-full min-w-0 max-w-3xl space-y-7 overflow-x-hidden pb-4">
                 {messages.map((msg, idx) => (
                   <div key={msg.id} className={`flex w-full max-w-full min-w-0 overflow-x-hidden gap-2 sm:gap-3.5 ${msg.role === 'user' ? 'justify-end' : ''}`}>
                     {msg.role === 'assistant' && (
-                      <div className="h-7 w-7 rounded-full border border-border shrink-0 mt-0.5 shadow-xs overflow-hidden bg-secondary flex items-center justify-center">
+                      <div className="mt-0.5 hidden h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary sm:flex">
                         <Image src="/developer-avatar.png" alt="AI" width={28} height={28} className="h-full w-full object-contain" />
                       </div>
                     )}
-                    <div className={`flex w-full min-w-0 max-w-[calc(100%_-_2.25rem)] flex-col overflow-hidden sm:max-w-[92%] ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
-                      {msg.agentId && msg.role === 'assistant' && (
-                        <Badge variant="outline" className="mb-1 text-[9px] uppercase tracking-wider font-mono bg-secondary border-border text-muted-foreground">
-                          {agents.concat(customAgents).find((a) => a.id === msg.agentId)?.name || msg.agentId}
-                        </Badge>
+                    <div className={`flex min-w-0 flex-col overflow-hidden ${msg.role === 'user' ? 'max-w-[88%] items-end sm:max-w-[80%]' : 'w-full flex-1 items-start'}`}>
+                      {msg.role === 'assistant' && agentDisplayName(msg.agentId, agents.concat(customAgents)) && (
+                        <p className="mb-1 px-1 text-[13px] font-medium text-muted-foreground">
+                          {agentDisplayName(msg.agentId, agents.concat(customAgents))}
+                        </p>
                       )}
-                      
+
                       {/* Message attachments */}
                       {msg.attachments && msg.attachments.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mb-2">
                           {msg.attachments.map((att, i) => {
                             const isImg = isImageExt(att.name)
                             return isImg && att.documentId ? (
-                              <div key={i} className="relative group rounded-lg overflow-hidden border border-border bg-secondary shadow-xs">
-                                <Image
-                                  src={api.documents.downloadUrl(att.documentId)}
-                                  alt={att.name}
-                                  width={200}
-                                  height={140}
-                                  className="max-w-[200px] max-h-[140px] object-cover cursor-pointer hover:opacity-90 transition-opacity"
-                                  onClick={() => handleDocumentClick({ id: att.documentId!, fileName: att.name, fileType: 'png' } as any)}
-                                  unoptimized
-                                />
-                              </div>
+                              <AttachmentThumbnail
+                                key={i}
+                                documentId={att.documentId}
+                                name={att.name}
+                                onOpen={() => handleDocumentClick({ id: att.documentId!, fileName: att.name, fileType: 'png' } as any)}
+                              />
                             ) : (
                               <button
                                 key={i}
@@ -1713,7 +1670,7 @@ function ChatContent() {
                         </div>
                       )}
 
-                      <div className="group relative max-w-full min-w-0 overflow-hidden">
+                      <div className={`group relative max-w-full min-w-0 overflow-hidden ${msg.role === 'assistant' || editingId === msg.id ? 'w-full' : ''}`}>
                         {msg.role === 'user' && editingId === msg.id ? (
                           <div className="w-full min-w-0 rounded-[12px] border border-border bg-card p-2 shadow-xs">
                             <textarea
@@ -1736,7 +1693,7 @@ function ChatContent() {
                               <button
                                 type="button"
                                 onClick={cancelEdit}
-                                className="px-2.5 py-1 text-[11px] rounded-[6px] text-muted-foreground hover:bg-secondary/60 transition-colors"
+                                className="px-2.5 py-1 text-xs rounded-[6px] text-muted-foreground hover:bg-secondary/60 transition-colors"
                               >
                                 Cancel
                               </button>
@@ -1744,7 +1701,7 @@ function ChatContent() {
                                 type="button"
                                 onClick={() => saveEdit(msg.id)}
                                 disabled={!editText.trim()}
-                                className="px-2.5 py-1 text-[11px] rounded-[6px] bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                                className="px-2.5 py-1 text-xs rounded-[6px] bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
                               >
                                 Save &amp; resend
                               </button>
@@ -1752,51 +1709,22 @@ function ChatContent() {
                           </div>
                         ) : (
                         <div
-                          className={`max-w-full min-w-0 rounded-[12px] px-3 py-2.5 text-sm leading-relaxed sm:px-4 ${
+                          className={`max-w-full min-w-0 ${
                             msg.role === 'user'
-                              ? 'bg-card text-[#26251e] border border-border shadow-xs font-sans'
-                              : 'text-[#26251e] bg-transparent font-sans'
+                              ? 'rounded-2xl border border-border bg-card px-4 py-2.5 text-foreground'
+                              : 'px-1 text-foreground'
                           }`}
                         >
-                          {msg.role === 'assistant' && !msg.content && sending ? (
-                            orchestration && orchestration.agents.length > 0 ? (
-                              <div className="w-full min-w-0 space-y-2 rounded-xl border border-border/80 bg-card/90 px-3.5 py-3 shadow-xs" role="status" aria-label="AI team working">
-                                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
-                                  <span>{orchestration.complexity === 'complex' ? 'Assembling specialist team…' : 'Understanding your request…'}</span>
-                                </div>
-                                <div className="space-y-1.5 pt-1">
-                                  {orchestration.agents.map((agent) => (
-                                    <div key={agent.agent_id} className="flex items-center justify-between gap-2 text-xs">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        {agent.status === 'complete' ? (
-                                          <CheckCircle2 className="h-3.5 w-3.5 text-[#1f8a65] shrink-0" />
-                                        ) : agent.status === 'failed' ? (
-                                          <X className="h-3.5 w-3.5 text-destructive shrink-0" />
-                                        ) : agent.status === 'working' ? (
-                                          <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
-                                        ) : (
-                                          <span className="h-2 w-2 rounded-full bg-muted-foreground/30 shrink-0" />
-                                        )}
-                                        <span className={`truncate ${agent.status === 'working' ? 'font-medium text-foreground' : agent.status === 'complete' ? 'text-muted-foreground' : agent.status === 'failed' ? 'text-destructive/80 line-through' : 'text-muted-foreground/70'}`}>
-                                          {agent.label}
-                                        </span>
-                                      </div>
-                                      <span className="text-[10px] text-muted-foreground uppercase font-mono shrink-0">
-                                        {agent.status === 'working' ? 'Running' : agent.status === 'complete' ? 'Done' : agent.status === 'failed' ? 'Skipped' : 'Queued'}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 h-6 text-xs text-muted-foreground" role="status" aria-label="Typing">
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                                <span>Thinking…</span>
-                              </span>
-                            )
-                          ) : (
-                            <div className="w-full min-w-0 max-w-full overflow-hidden break-words text-xs leading-relaxed [overflow-wrap:anywhere] [&>*]:max-w-full sm:text-sm">
+                          {msg.role === 'assistant' && (
+                            <ActivityTimeline
+                              steps={msg.activity}
+                              status={msg.status}
+                              active={sending && idx === messages.length - 1}
+                              hasContent={Boolean(msg.content)}
+                            />
+                          )}
+                          {msg.content && (
+                            <div className={`w-full min-w-0 max-w-full overflow-hidden break-words text-[15px] leading-7 [overflow-wrap:anywhere] [&>*]:max-w-full ${msg.error ? 'rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5' : ''}`}>
                               <ReactMarkdown
                                 remarkPlugins={[remarkGfm, [remarkMath, { singleDollar: true }]]}
                                 rehypePlugins={[rehypeKatex]}
@@ -1825,37 +1753,43 @@ function ChatContent() {
                                     )
                                   },
                                   img: ({ src, alt }) => typeof src === 'string' ? (
-                                    <ImagePreviewCard src={resolveApiUrl(src) || src} alt={alt || 'Generated image'} />
+                                    <ImagePreviewCard
+                                      src={resolveApiUrl(src) || src}
+                                      alt={alt || 'Generated image'}
+                                      // The backend edits the latest picture, so only offer it there.
+                                      onEdit={msg.role === 'assistant' && idx === messages.length - 1 && !sending
+                                        ? () => handleSuggestionClick('Change this image: ')
+                                        : undefined}
+                                    />
                                   ) : null,
                                   code: ({ className, children, ...props }) => {
-                                    const isInline = !className
+                                    const source = String(children).replace(/\n$/, '')
+                                    const isInline = !className && !source.includes('\n')
                                     if (className?.includes('language-mermaid')) {
-                                      const source = String(children).replace(/\n$/, '')
                                       return <MermaidWorkspace content={`\`\`\`mermaid\n${source}\n\`\`\``} title="Diagram" />
                                     }
                                     return isInline ? (
-                                      <code className="max-w-full break-all rounded-md bg-muted/60 px-1.5 py-0.5 font-mono text-xs text-foreground/80" {...props}>{children}</code>
+                                      <code className="max-w-full break-all rounded-md bg-muted px-1.5 py-0.5 font-mono text-[13px] text-foreground" {...props}>{children}</code>
                                     ) : (
-                                      <pre className="my-1 mb-3 max-w-full overflow-x-auto rounded-xl border border-border/40 bg-muted/40 p-3 scrollbar-thin sm:p-4">
-                                        <code className={`${className || ''} text-xs font-mono leading-relaxed`} {...props}>{children}</code>
-                                      </pre>
+                                      <CodeBlock code={source} language={className?.match(/language-([\w+#-]+)/)?.[1]} />
                                     )
                                   },
                                   pre: ({ children }) => <>{children}</>,
-                                  p: ({ children }) => <p className="mb-2 max-w-full break-words leading-relaxed [overflow-wrap:anywhere] last:mb-0">{children}</p>,
-                                  ul: ({ children }) => <ul className="list-disc pl-5 mb-2 space-y-1">{children}</ul>,
-                                  ol: ({ children }) => <ol className="list-decimal pl-5 mb-2 space-y-1">{children}</ol>,
-                                  li: ({ children }) => <li className="max-w-full break-words leading-relaxed [overflow-wrap:anywhere]">{children}</li>,
+                                  // A div, because pictures render as block elements inside it.
+                                  p: ({ children }) => <div className="mb-3 max-w-full break-words [overflow-wrap:anywhere] last:mb-0">{children}</div>,
+                                  ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1.5">{children}</ul>,
+                                  ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1.5">{children}</ol>,
+                                  li: ({ children }) => <li className="max-w-full break-words [overflow-wrap:anywhere]">{children}</li>,
                                   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
                                   em: ({ children }) => <em className="italic">{children}</em>,
-                                  h1: ({ children }) => <h1 className="text-lg font-bold mb-2 mt-3 text-foreground">{children}</h1>,
-                                  h2: ({ children }) => <h2 className="text-base font-bold mb-1.5 mt-3 text-foreground">{children}</h2>,
-                                  h3: ({ children }) => <h3 className="text-sm font-semibold mb-1 mt-2.5 text-foreground">{children}</h3>,
+                                  h1: ({ children }) => <h1 className="mb-2 mt-5 text-xl font-semibold text-foreground first:mt-0">{children}</h1>,
+                                  h2: ({ children }) => <h2 className="mb-2 mt-5 text-lg font-semibold text-foreground first:mt-0">{children}</h2>,
+                                  h3: ({ children }) => <h3 className="mb-1.5 mt-4 text-base font-semibold text-foreground first:mt-0">{children}</h3>,
                                   blockquote: ({ children }) => <blockquote className="border-l-2 border-primary/30 pl-3 py-0.5 mb-2 text-muted-foreground italic">{children}</blockquote>,
                                   hr: () => <hr className="my-3 border-border" />,
                                   table: ({ children }) => (
-                                    <div className="my-4 w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border/80 bg-card/60 shadow-sm backdrop-blur-sm scrollbar-thin">
-                                      <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[480px]">{children}</table>
+                                    <div className="my-4 w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-card scrollbar-thin">
+                                      <table className="w-full min-w-[480px] border-collapse text-left text-sm">{children}</table>
                                     </div>
                                   ),
                                   thead: ({ children }) => (
@@ -1868,7 +1802,7 @@ function ChatContent() {
                                     <tr className="hover:bg-muted/40 transition-colors duration-150">{children}</tr>
                                   ),
                                   th: ({ children }) => (
-                                    <th className="whitespace-normal break-words px-3 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground bg-muted/40 border-r border-border/30 last:border-r-0 [overflow-wrap:anywhere] sm:px-4">{children}</th>
+                                    <th className="whitespace-normal break-words px-3 py-3 text-[13px] font-semibold text-foreground border-r border-border/30 last:border-r-0 [overflow-wrap:anywhere] sm:px-4">{children}</th>
                                   ),
                                   td: ({ children }) => (
                                     <td className="whitespace-normal break-words px-3 py-3 align-top border-r border-border/20 last:border-r-0 leading-relaxed font-normal [overflow-wrap:anywhere] sm:px-4">{children}</td>
@@ -1896,7 +1830,7 @@ function ChatContent() {
                                     setMessages((prev) => prev.filter((m) => m.id !== msg.id))
                                     if (previousUser?.content) handleSend(previousUser.content, previousUser.requestId, previousUser.attachments || [])
                                   }}
-                                  className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-primary/30 px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                                  className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-primary/30 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
                                 >
                                   <RefreshCw className="h-3 w-3" /> Retry
                                 </button>
@@ -1905,26 +1839,21 @@ function ChatContent() {
                           )}
                           {msg.role === 'assistant' && msg.citations && msg.citations.length > 0 && (
                             <div className="mt-3 border-t border-border/50 pt-2.5">
-                              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">
-                                Sources
-                              </p>
+                              <p className="mb-2 text-[13px] font-medium text-muted-foreground">Sources</p>
                               <div className="flex flex-wrap gap-1.5">
                                 {msg.citations.map((cit, ci) => (
-                                  <button
-                                    key={`${cit.document_id || cit.file_name || 'cit'}-${ci}`}
-                                    type="button"
-                                    onClick={() => {
-                                      if (cit.url) window.open(cit.url, '_blank', 'noopener,noreferrer')
-                                      else if (cit.document_id) window.open(`/documents?doc=${encodeURIComponent(cit.document_id)}`, '_blank', 'noopener,noreferrer')
-                                    }}
+                                  <a
+                                    key={`${cit.document_id || cit.url || cit.file_name || 'cit'}-${ci}`}
+                                    href={cit.url || (cit.document_id ? `/documents?document=${encodeURIComponent(cit.document_id)}` : undefined)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
                                     title={cit.text || undefined}
-                                    className="inline-flex max-w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-full border border-primary/20 bg-primary/10 px-2 py-1 text-[11px] text-primary transition-colors hover:bg-primary/20"
+                                    className="inline-flex min-h-8 max-w-[17rem] min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[13px] text-foreground hover:border-primary/40 hover:bg-secondary"
                                   >
-                                    <FileText className="h-3 w-3 shrink-0" />
+                                    {cit.url ? <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
                                     <span className="min-w-0 truncate">{cit.file_name || 'Document'}</span>
-                                    {cit.page_number ? <span className="opacity-70 shrink-0">· p.{cit.page_number}</span> : null}
-                                    {typeof cit.score === 'number' ? <span className="opacity-70 shrink-0">· {(cit.score * 100).toFixed(0)}%</span> : null}
-                                  </button>
+                                    {cit.page_number ? <span className="shrink-0 text-muted-foreground">p. {cit.page_number}</span> : null}
+                                  </a>
                                 ))}
                               </div>
                             </div>
@@ -1936,7 +1865,7 @@ function ChatContent() {
                             <button
                               type="button"
                               onClick={() => startEdit(msg.id, msg.content)}
-                              className="flex min-h-9 items-center gap-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                              className="flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
                             >
                               <Pencil className="h-3 w-3" />
                               <span>Edit</span>
@@ -1958,19 +1887,19 @@ function ChatContent() {
                             <button
                               type="button"
                               onClick={() => speakMessage(msg.id, msg.content)}
-                              className="flex min-h-9 items-center gap-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                              className="flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
                             >
-                              {speakingId === msg.id ? <Square className="h-2.5 w-2.5 fill-current text-red-600" /> : <Volume2 className="h-3 w-3" />}
+                              {speakingId === msg.id ? <Square className="h-3.5 w-3.5 fill-current text-red-600" /> : <Volume2 className="h-3 w-3" />}
                               <span>{speakingId === msg.id ? 'Stop' : 'Listen'}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => {
-                                navigator.clipboard?.writeText(msg.content)
+                                void navigator.clipboard?.writeText(msg.content)
                                 setCopiedId(msg.id)
                                 setTimeout(() => setCopiedId((c) => (c === msg.id ? null : c)), 1500)
                               }}
-                              className="flex min-h-9 items-center gap-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                              className="flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
                             >
                               {copiedId === msg.id ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                               <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
@@ -1979,7 +1908,7 @@ function ChatContent() {
                               <button
                                 type="button"
                                 onClick={handleRegenerate}
-                                className="flex min-h-9 items-center gap-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                                className="flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
                               >
                                 <RefreshCw className="h-3 w-3" />
                                 <span>Regenerate</span>
@@ -2045,10 +1974,10 @@ function ChatContent() {
                                   await downloadSecureFile(downloadUrl, `ai-response-${Date.now()}.pdf`)
                                 } catch (err) {
                                   console.error('Failed to export PDF:', err)
-                                  window.alert('PDF export failed. Please try again.')
+                                  toast.error('The PDF could not be created. Please try again.')
                                 }
                               }}
-                              className="flex min-h-9 items-center gap-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                              className="flex min-h-9 items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
                             >
                               <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="M12 15V3m0 12-4-4m4 4 4-4"/><rect x="2" y="17" width="20" height="4" rx="1"/>
@@ -2060,13 +1989,6 @@ function ChatContent() {
                         )}
                       </div>
                     </div>
-                    {msg.role === 'user' && (
-                      <Avatar className="h-7 w-7 border border-border shrink-0 mt-0.5 shadow-xs">
-                        <AvatarFallback className="bg-secondary text-muted-foreground text-xs">
-                          <User className="h-3.5 w-3.5" />
-                        </AvatarFallback>
-                      </Avatar>
-                    )}
                   </div>
                 ))}
               </div>
@@ -2086,30 +2008,25 @@ function ChatContent() {
         </div>
 
         {/* Anchored bottom input block */}
-        <div className="shrink-0 max-w-full overflow-x-hidden border-t border-border bg-background px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-6 sm:py-4">
-          <div className="mx-auto w-full min-w-0 max-w-none space-y-1.5 sm:space-y-2">
+        <div className="shrink-0 max-w-full bg-background px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-6 sm:pb-3 sm:pt-2">
+          <div className="mx-auto w-full min-w-0 max-w-3xl space-y-2">
             {attachments.length > 0 && (
               <div className="flex max-w-full flex-wrap gap-1.5 pb-1 sm:pb-2">
                 {attachments.map((att) => (
-                  <div
+                  <AttachmentChip
                     key={att.id}
-                    className="flex max-w-full min-w-0 items-center gap-1.5 rounded-[8px] border border-border bg-card px-2.5 py-1 text-[11px] text-[#26251e] shadow-xs"
-                  >
-                    <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="min-w-0 max-w-[min(9rem,50vw)] truncate">{att.file.name}</span>
-                    {att.status === 'uploading' ? (
-                      <Loader2 className="h-3 w-3 animate-spin text-primary shrink-0" />
-                    ) : (
-                      <button onClick={() => removeAttachment(att.id)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label={`Remove ${att.file.name}`}>
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
+                    name={att.file.name}
+                    status={att.status}
+                    progress={att.progress}
+                    previewUrl={att.previewUrl}
+                    onRemove={() => removeAttachment(att.id)}
+                    onRetry={() => retryAttachment(att.id)}
+                  />
                 ))}
               </div>
             )}
 
-            <div className="relative flex min-h-[56px] w-full min-w-0 max-w-full items-end overflow-hidden rounded-[16px] border border-border bg-card p-1.5 shadow-xs transition-all duration-200 focus-within:border-primary/45 focus-within:ring-1 focus-within:ring-primary/10 sm:items-center sm:p-2">
+            <div className="w-full min-w-0 rounded-2xl border border-border bg-card shadow-sm focus-within:border-primary/50">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -2118,66 +2035,67 @@ function ChatContent() {
                 className="hidden"
                 onChange={handleFileSelect}
               />
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={sending}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground"
-                aria-label="Attach files"
-                title="Attach files"
-              >
-                <Paperclip className="h-4.5 w-4.5 stroke-[1.5]" />
-              </Button>
               <textarea
                 ref={textareaRef}
-                placeholder={teamMode ? 'Assign your specialists a multi-step task...' : 'Ask anything...'}
+                aria-label="Message"
+                placeholder="Ask anything or describe an image"
                 value={input}
                 onChange={(e) => {
                   setInput(e.target.value)
                   e.target.style.height = 'auto'
-                  e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`
+                  e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`
                 }}
                 onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
                 rows={1}
-                className="min-h-[40px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1.5 py-2.5 font-sans text-base leading-relaxed text-[#26251e] placeholder-muted-foreground focus:outline-none focus:ring-0 sm:max-h-[140px] sm:px-3 sm:text-sm"
+                className="block max-h-[200px] min-h-[52px] w-full resize-none border-0 bg-transparent px-4 pb-1 pt-3.5 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-none sm:text-[15px]"
               />
-              <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+              <div className="flex min-w-0 items-center gap-1 px-2 pb-2">
                 <Button
                   variant="ghost"
                   size="icon"
-                  onClick={toggleVoiceInput}
+                  onClick={() => fileInputRef.current?.click()}
                   disabled={sending}
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors ${
-                    isListening 
-                      ? 'bg-red-50 text-red-500 animate-pulse hover:bg-red-100' 
-                      : 'hover:bg-secondary hover:text-foreground'
-                  }`}
-                  aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
-                  title={isListening ? 'Stop voice input' : 'Start voice input'}
+                  className="h-10 w-10 shrink-0 sm:h-9 sm:w-9"
+                  aria-label="Attach files or pictures"
+                  title="Attach files or pictures"
                 >
-                  {isListening ? <Square className="h-3 w-3 fill-current text-red-500" /> : <Mic className="h-4.5 w-4.5 stroke-[1.5]" />}
+                  <Paperclip className="h-[18px] w-[18px]" strokeWidth={1.6} />
                 </Button>
-                <Button
-                  onClick={sending ? handleStop : () => handleSend()}
-                  disabled={!sending && ((!input.trim() && attachments.length === 0) || (teamMode && teamAgents.length === 0))}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 cursor-pointer"
-                  size="icon"
-                  title={sending ? 'Stop generation' : 'Send message'}
-                  aria-label={sending ? 'Stop generation' : 'Send message'}
-                >
-                  {sending ? <Square className="h-3.5 w-3.5 fill-current" /> : <Send className="h-4 w-4 stroke-[1.8]" />}
-                </Button>
+                <AgentPicker
+                  agents={agents.concat(customAgents)}
+                  value={selectedAgent}
+                  onChange={setSelectedAgent}
+                  disabled={sending}
+                />
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={toggleVoiceInput}
+                    disabled={sending}
+                    className={`h-10 w-10 shrink-0 sm:h-9 sm:w-9 ${isListening ? 'bg-red-50 text-red-600 hover:bg-red-100 hover:text-red-600' : ''}`}
+                    aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
+                    title={isListening ? 'Stop voice input' : 'Start voice input'}
+                  >
+                    {isListening ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-[18px] w-[18px]" strokeWidth={1.6} />}
+                  </Button>
+                  <Button
+                    onClick={sending ? handleStop : () => handleSend()}
+                    disabled={!sending && !input.trim() && attachments.length === 0}
+                    className="h-10 w-10 shrink-0 rounded-xl sm:h-9 sm:w-9"
+                    size="icon"
+                    title={sending ? 'Stop generating' : 'Send message'}
+                    aria-label={sending ? 'Stop generating' : 'Send message'}
+                  >
+                    {sending ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-[18px] w-[18px]" strokeWidth={2.2} />}
+                  </Button>
+                </div>
               </div>
             </div>
-            <div className="flex min-w-0 items-center justify-end px-1 text-[10px] text-muted-foreground select-none sm:justify-between">
-              <span className="hidden sm:inline">
-                <kbd className="font-sans">Enter</kbd> to send · <kbd className="font-sans">Shift+Enter</kbd> for newline · <kbd className="font-sans">/</kbd> to focus
-              </span>
-              {input.trim() && (
-                <span>{input.trim().split(/\s+/).length} words · {input.length} chars</span>
-              )}
-            </div>
+            <p className="hidden text-center text-xs text-muted-foreground sm:block">
+              Enter to send, Shift+Enter for a new line. Check important answers against their sources.
+            </p>
           </div>
         </div>
       </div>
@@ -2218,7 +2136,7 @@ function ChatContent() {
                   ) : (
                     <FileText className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground'}`} />
                   )}
-                  <span className="max-w-[120px] truncate text-[11px] font-sans">{tab.title}</span>
+                  <span className="max-w-[120px] truncate text-xs font-sans">{tab.title}</span>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2240,7 +2158,7 @@ function ChatContent() {
             <div className="flex-1 flex flex-col overflow-hidden min-h-0">
               {/* Unified Control Header */}
               <div className="flex min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary px-3 py-2 text-xs select-none 2xl:px-4">
-                <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
+                <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
                   {activeTab.title} {activeTab.fileType ? `(${activeTab.fileType.toUpperCase()})` : ''}
                 </span>
                 
@@ -2249,7 +2167,7 @@ function ChatContent() {
                     <button
                       type="button"
                       onClick={() => setShowCodeSource(!showCodeSource)}
-                      className="flex items-center gap-1 h-6 px-2.5 text-[10px] rounded-[6px] border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary/40 transition-colors cursor-pointer"
+                      className="flex items-center gap-1 h-6 px-2.5 text-xs rounded-[6px] border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary/40 transition-colors cursor-pointer"
                     >
                       {showCodeSource ? (
                         <>
@@ -2270,10 +2188,10 @@ function ChatContent() {
                     onClick={() => {
                       if (activeTab.content) {
                         navigator.clipboard?.writeText(activeTab.content)
-                        alert('Copied to clipboard!')
+                        toast.success('Copied to clipboard')
                       }
                     }}
-                    className="h-6 px-2.5 text-[10px] rounded-[6px] border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary/40 transition-colors cursor-pointer"
+                    className="h-6 px-2.5 text-xs rounded-[6px] border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary/40 transition-colors cursor-pointer"
                   >
                     Copy
                   </button>
@@ -2298,7 +2216,7 @@ function ChatContent() {
                         }
                       }
                     }}
-                    className="h-6 px-2.5 text-[10px] rounded-[6px] border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary/40 transition-colors cursor-pointer"
+                    className="h-6 px-2.5 text-xs rounded-[6px] border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary/40 transition-colors cursor-pointer"
                   >
                     {activeTab.driveWebViewLink ? 'Open in Drive' : 'Save to Drive'}
                   </button>

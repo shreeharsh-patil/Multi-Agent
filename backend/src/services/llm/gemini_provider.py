@@ -4,10 +4,13 @@ from src.config import settings
 from src.utils.logger import logger
 from src.services.llm.base import BaseLLMProvider
 from src.services.llm.key_rotator import gemini_rotator
+from src.services.llm.model_catalog import resolved_model
 from google.genai import types
 
 
 class GeminiProvider(BaseLLMProvider):
+    supports_vision = True
+
     def __init__(self):
         self.model = settings.gemini_model
         logger.info(f"Gemini provider initialized with model: {self.model} (supporting key rotation)")
@@ -30,7 +33,7 @@ class GeminiProvider(BaseLLMProvider):
             # Define the function that calls the SDK
             def generate_content(client):
                 return client.models.generate_content(
-                    model=self.model,
+                    model=resolved_model(None, self.model),
                     contents=[prompt],
                     config=config,
                 )
@@ -59,7 +62,7 @@ class GeminiProvider(BaseLLMProvider):
             )]
 
             def generate_content(client):
-                return client.models.generate_content(model=self.model, contents=contents, config=config)
+                return client.models.generate_content(model=resolved_model(None, self.model), contents=contents, config=config)
 
             response = await gemini_rotator.execute_with_retry(generate_content)
             return response.text or ""

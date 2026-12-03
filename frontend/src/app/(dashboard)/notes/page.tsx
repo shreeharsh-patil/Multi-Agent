@@ -528,7 +528,7 @@ export default function NotesPage() {
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-background animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex flex-col sm:flex-row sm:items-baseline gap-4">
-          <h1 className="font-sans text-2xl font-normal tracking-[-0.03em] text-[#26251e] sm:text-3xl">Notes</h1>
+          <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Notes</h1>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">Workspace:</span>
             <select
@@ -635,11 +635,11 @@ export default function NotesPage() {
                   <CardContent className="pt-0 p-5">
                     <div className="flex items-center gap-2">
                       {note.tags.slice(0, 3).map((tag) => (
-                        <Badge key={tag} variant="secondary" className="bg-secondary border border-border text-muted-foreground text-[10px] px-2 py-0.5 shadow-none">
+                        <Badge key={tag} variant="secondary" className="bg-secondary border border-border text-muted-foreground text-xs px-2 py-0.5 shadow-none">
                           {tag}
                         </Badge>
                       ))}
-                      <span className="text-[10px] text-muted-foreground ml-auto font-sans">
+                      <span className="text-xs text-muted-foreground ml-auto font-sans">
                         {formatDate(note.updatedAt)}
                       </span>
                     </div>
@@ -664,7 +664,7 @@ export default function NotesPage() {
                         Publication Document Export
                       </h3>
                       <div className="flex items-center gap-2 mt-2 sm:mt-0">
-                        <span className="text-[11px] text-muted-foreground">Scope:</span>
+                        <span className="text-xs text-muted-foreground">Scope:</span>
                         <select
                           value={exportScope}
                           onChange={(e) => setExportScope(e.target.value)}
@@ -743,12 +743,12 @@ export default function NotesPage() {
                       {syncStatus === 'connected' && (
                         <div className="flex items-center gap-1.5 ml-2">
                           <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="Connected to collaboration room" />
-                          <span className="text-[10px] text-muted-foreground mr-1 font-mono">Syncing</span>
+                          <span className="text-xs text-muted-foreground mr-1 font-mono">Syncing</span>
                           {collaborators.map((c) => (
                             <Badge 
                               key={c.userId} 
                               variant="outline" 
-                              className="text-[9px] px-1.5 py-0.5 rounded-[4px] font-sans"
+                              className="text-xs px-1.5 py-0.5 rounded-[4px] font-sans"
                               style={{ borderColor: c.color, color: c.color }}
                             >
                               {c.name}
@@ -843,7 +843,7 @@ export default function NotesPage() {
                     <div className="space-y-5">
                       <div className="flex flex-wrap gap-1 mb-4">
                         {selectedNote.tags.map((tag) => (
-                          <Badge key={tag} variant="secondary" className="bg-secondary border border-border text-muted-foreground text-[10px] px-2 py-0.5 shadow-none">
+                          <Badge key={tag} variant="secondary" className="bg-secondary border border-border text-muted-foreground text-xs px-2 py-0.5 shadow-none">
                             {tag}
                           </Badge>
                         ))}
@@ -853,7 +853,7 @@ export default function NotesPage() {
                           {formContent ? <ReactMarkdown remarkPlugins={[remarkGfm, [remarkMath, { singleDollar: true }]]} rehypePlugins={[rehypeKatex]}>{preprocessLaTeX(formContent)}</ReactMarkdown> : 'No content'}
                         </div>
                       </ScrollArea>
-                      <div className="flex items-center gap-2 mt-6 pt-4 border-t border-border text-[10px] text-muted-foreground font-sans">
+                      <div className="flex items-center gap-2 mt-6 pt-4 border-t border-border text-xs text-muted-foreground font-sans">
                         <span>Created: {formatDate(selectedNote.createdAt)}</span>
                         <span>·</span>
                         <span>Updated: {formatDate(selectedNote.updatedAt)}</span>

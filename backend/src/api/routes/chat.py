@@ -23,6 +23,8 @@ from src.utils.logger import logger
 from beanie import PydanticObjectId
 from src.models.workspace import Workspace
 from src.models.document import Document, DocumentChunk
+from src.orchestrator.image_intent import classify_image_request
+from src.services.document_files import load_document_bytes
 from src.services.image_generation import generate_and_store_image
 
 router = APIRouter(prefix="/api/chat", tags=["Chat"])
@@ -34,6 +36,17 @@ MAX_ATTACHMENT_CHARS = 15000
 # These agents are implemented in the ADK graph even when an optional legacy
 # registry import fails.  They must remain selectable from the chat UI.
 ADK_BUILTIN_AGENT_IDS = {"knowledge"}
+
+
+def _is_selectable_agent(agent_id: str | None) -> bool:
+    """Check the agent the user chose, not the one a message was routed to.
+
+    A greeting is answered directly whichever agent is selected, so checking
+    the routed agent rejected it. Custom agents are verified against the owner.
+    """
+    if not agent_id or agent_id in {"auto", "image"} or agent_id.startswith("custom_"):
+        return True
+    return agent_id in ADK_BUILTIN_AGENT_IDS or bool(get_boss_agent().registry.get_metadata(agent_id))
 
 
 def _adk_routing_preamble(agent_id: str | None, team_agents: list[str]) -> str:
@@ -100,7 +113,7 @@ def _use_compact_adk_boss(body: "ChatRequest", dynamic_plan: dict | None, automa
     needs_full_runtime = bool(re.search(
         r"(?ix)(?:"
         r"\b(?:research|latest|newest|recent|current|currently|calculate|calendar|drive|file|pdf|web|"
-        r"image|weather|news|price|stock|crypto|email|gmail|contact|task|schedule|"
+        r"images?|pictures?|photos?|logos?|posters?|icons?|illustrat\w*|draw|sketch|paint|weather|news|price|stock|crypto|email|gmail|contact|task|schedule|"
         r"code|debug|python|javascript|typescript|medical|health|finance|address|location|headquarters|campus)\b|"
         r"\bwhere\s+(?:is|are)\b|\bwhere's\b|\bhow\s+to\s+reach\b|\bdirections?\s+to\b|"
         r"\bsearch\s+(?:the\s+)?(?:web|internet|google)\b|"
@@ -239,6 +252,120 @@ async def _load_attachment_text(doc: Document) -> str:
     return ""
 
 
+def _is_generic_image_text(content: str) -> bool:
+    """Detect the placeholder stored when no vision provider was available."""
+    return bool(re.match(r"^(?:Image attachment|Uploaded image)\b", (content or "").strip(), re.IGNORECASE))
+
+
+async def _no_text() -> str:
+    return ""
+
+
+async def _load_chat_context(
+    user_id: str,
+    message: str,
+    attachments: list | None,
+    conversation_id: str | None,
+    request_id: str,
+) -> tuple[str, str, str]:
+    """Load memory, attachments, and history with independent time limits.
+
+    They used to share one three-second limit, so a slow image analysis also
+    erased the conversation history and the user's memories.
+    """
+    from src.services.memory.service import memory_service
+
+    async def bounded(stage: str, seconds: float, awaitable) -> str:
+        started_at = time.perf_counter()
+        try:
+            async with asyncio.timeout(seconds):
+                return await awaitable or ""
+        except Exception as exc:
+            _chat_log(request_id, f"context_{stage}", "error", started_at, error=str(exc)[:300] or type(exc).__name__)
+            return ""
+
+    memory, files, history = await asyncio.gather(
+        bounded("memory", settings.chat_context_timeout_seconds, memory_service.build_context(user_id, message)),
+        bounded(
+            "attachments",
+            settings.chat_attachment_timeout_seconds,
+            _build_attachment_context(attachments, user_id, message, conv_id=conversation_id),
+        ),
+        bounded("history", settings.chat_context_timeout_seconds, _build_full_conversation_history(conversation_id)),
+    )
+    if attachments and not files:
+        files = (
+            "The user attached files, but their contents could not be read in time. Say so plainly and do not "
+            "guess what they contain.\n\nUser's request:\n"
+        )
+    return memory, files, history
+
+
+_GENERATED_IMAGE_ID_RE = re.compile(r"!\[[^\]]*\]\(/api/documents/([0-9a-f]{24})/file\)")
+
+
+def _conversation_has_attachments(conversation: Conversation | None) -> bool:
+    return any((m.metadata or {}).get("attachments") for m in (conversation.messages if conversation else []))
+
+
+def _last_generated_image_id(conversation: Conversation | None) -> str | None:
+    """Return the picture shown in the latest assistant reply, if any."""
+    for message in reversed(conversation.messages if conversation else []):
+        if message.role == "assistant":
+            found = _GENERATED_IMAGE_ID_RE.findall(message.content or "")
+            return found[-1] if found else None
+    return None
+
+
+async def _load_owned_image(document_id: str | None, user_id: str) -> bytes | None:
+    """Load a raster image only when the requesting user may read it."""
+    if not document_id or not PydanticObjectId.is_valid(document_id):
+        return None
+    doc = await Document.get(document_id)
+    if not doc or doc.file_type not in IMAGE_EXTENSIONS - {"svg"}:
+        return None
+    if doc.user_id not in {user_id, "default"} and not (
+        doc.workspace_id and await can_use_workspace(doc.workspace_id, user_id)
+    ):
+        return None
+    return await load_document_bytes(doc)
+
+
+async def _resolve_image_request(
+    body: "ChatRequest",
+    user_id: str,
+    routed_agent_id: str,
+    conversation: Conversation | None,
+) -> tuple[str, list[bytes]]:
+    """Pick the route for picture requests and gather the images to edit.
+
+    Returns the routed agent ID and reference images. An uploaded picture is
+    edited or analysed according to the wording; it is never ignored.
+    """
+    attached_ids = [
+        attachment.documentId for attachment in body.attachments or []
+        if attachment.documentId and Path(attachment.name).suffix.lower().lstrip(".") in IMAGE_EXTENSIONS - {"svg"}
+    ]
+    previous_id = _last_generated_image_id(conversation) if not body.attachments else None
+    intent = classify_image_request(
+        body.message,
+        matched_generation=routed_agent_id == "image",
+        has_image=bool(attached_ids),
+        follows_generated_image=bool(previous_id),
+    )
+    if intent == "edit":
+        images = [
+            image for document_id in (attached_ids[:4] or [previous_id])
+            if (image := await _load_owned_image(document_id, user_id))
+        ]
+        if images:
+            return "image", images
+        intent = None
+    if intent == "generate":
+        return "image", []
+    return ("auto" if routed_agent_id == "image" else routed_agent_id), []
+
+
 async def _build_attachment_context(
     attachments: list | None,
     user_id: str | None = None,
@@ -248,12 +375,14 @@ async def _build_attachment_context(
     """Build a prompt prefix containing the actual contents of attached files (current & previous turns)."""
     target_attachments: list = []
     seen_doc_ids: set = set()
+    current_doc_ids: set = set()
 
     if attachments:
         for att in attachments:
             doc_id = att.get("documentId") if isinstance(att, dict) else getattr(att, "documentId", None)
             if doc_id:
                 seen_doc_ids.add(doc_id)
+                current_doc_ids.add(doc_id)
             target_attachments.append(att)
 
     # Search previous turns in the conversation for uploaded attachments
@@ -327,28 +456,39 @@ async def _build_attachment_context(
         # Upload-time OCR can return only a generic metadata sentence when the
         # vision provider is temporarily unavailable. Retry with the actual
         # image when the user asks a question about it.
-        generic_image_result = bool(
-            content and re.match(r"^(?:Image attachment|Uploaded image)\b", content.strip(), re.IGNORECASE)
-        )
-        if (not content or generic_image_result) and is_image and doc.file_type != "svg" and doc.file_path and os.path.exists(doc.file_path):
-            # Retry vision at question time if upload-time analysis was unavailable.
-            from src.services.rag.ocr import analyze_image
+        generic_image_result = is_image and _is_generic_image_text(content)
+        needs_analysis = not content or generic_image_result
+        # A new question about an image gets its own look at the pixels; a
+        # generic upload-time description rarely covers the detail asked for.
+        asks_about_image = bool(user_query.strip()) and doc_id in current_doc_ids
+        if is_image and doc.file_type != "svg" and (needs_analysis or asks_about_image):
+            from src.services.rag.ocr import analyze_image, answer_about_image
 
             mime_type = "image/jpeg" if doc.file_type in {"jpg", "jpeg"} else f"image/{doc.file_type}"
-            try:
-                image_bytes = await asyncio.to_thread(Path(doc.file_path).read_bytes)
-                content = (await analyze_image(image_bytes, mime_type, doc.file_name)).strip()
-                if content:
-                    await DocumentChunk(
-                        document_id=str(doc.id),
-                        user_id=doc.user_id,
-                        content=content,
-                        chunk_index=0,
-                        section="Image analysis",
-                        metadata={"file_name": doc.file_name, "kind": "vision_ocr"},
-                    ).insert()
-            except Exception as exc:
-                logger.warning("Vision analysis retry failed for %s: %s", doc.file_name, exc)
+            image_bytes = await load_document_bytes(doc)
+            if image_bytes:
+                observation, analysis = await asyncio.gather(
+                    answer_about_image(image_bytes, mime_type, user_query) if asks_about_image else _no_text(),
+                    analyze_image(image_bytes, mime_type, doc.file_name) if needs_analysis else _no_text(),
+                )
+                analysis = analysis.strip()
+                if needs_analysis and analysis and not _is_generic_image_text(analysis):
+                    content = analysis
+                    try:
+                        await DocumentChunk(
+                            document_id=str(doc.id),
+                            user_id=doc.user_id,
+                            content=analysis,
+                            chunk_index=0,
+                            section="Image analysis",
+                            metadata={"file_name": doc.file_name, "kind": "vision_ocr"},
+                        ).insert()
+                    except Exception as exc:
+                        logger.warning("Could not cache image analysis for %s: %s", doc.file_name, exc)
+                elif needs_analysis:
+                    content = ""
+                if observation:
+                    content = f"### What the image shows for this request\n{observation}\n\n{content}".strip()
 
         if content:
             remaining = MAX_ATTACHMENT_CONTEXT_CHARS - used_chars
@@ -392,8 +532,11 @@ async def _generate_image_message(
     workspace_id: str | None,
     drive_access_token: str | None = None,
     drive_refresh_token: str | None = None,
+    input_images: list[bytes] | None = None,
 ) -> str:
+    options = {"input_images": input_images} if input_images else {}
     image = await generate_and_store_image(
+        **options,
         prompt=prompt,
         user_id=user_id,
         workspace_id=workspace_id,
@@ -410,6 +553,9 @@ def _friendly_chat_error(error: Exception) -> str:
     message = str(error)
     lowered = message.lower()
     err_type = type(error).__name__
+
+    if "image providers failed" in lowered:
+        return "The image service could not complete this request right now. Please retry in a moment."
 
     # Actual connection / transport network failures
     if any(net_err in err_type.lower() or net_err in lowered for net_err in ["connecterror", "connectionrefused", "clientconnecterror", "dnscounter", "socket.error"]):
@@ -900,22 +1046,20 @@ async def chat(http_request: Request, body: ChatRequest, response: Response) -> 
             if not workspace or (workspace.user_id != user_id and user_id not in workspace.member_ids):
                 raise HTTPException(status_code=404, detail="Workspace not found")
 
-        from src.services.memory.service import memory_service
-        try:
-            async with asyncio.timeout(settings.chat_context_timeout_seconds):
-                memory_context, attachment_context, history_snippet = await asyncio.gather(
-                    memory_service.build_context(user_id, body.message),
-                    _build_attachment_context(body.attachments, user_id, body.message, conv_id=body.conversation_id),
-                    _build_full_conversation_history(body.conversation_id),
-                )
-        except TimeoutError:
-            _chat_log(request_id, "context", "error", request_started_at, error="context timeout")
+        existing = existing if body.conversation_id else None
+        routed_agent_id, reference_images = await _resolve_image_request(
+            body, user_id, AgentRouter().route_smart(body.message, body.agent_id), existing
+        )
+        if routed_agent_id == "image":
             memory_context, attachment_context, history_snippet = "", "", ""
+        else:
+            memory_context, attachment_context, history_snippet = await _load_chat_context(
+                user_id, body.message, body.attachments, body.conversation_id, request_id
+            )
 
         history_prefix = f"=== PREVIOUS CONVERSATION HISTORY ===\n{history_snippet}\n====================================\n\n" if history_snippet else ""
         augmented_message = history_prefix + memory_context + attachment_context + body.message
 
-        routed_agent_id = AgentRouter().route_smart(body.message, body.agent_id)
         automatic_mode = body.agent_id in (None, "auto") and not body.team_agents
         automatic_plan = plan_dynamic(body.message, bool(body.attachments), bool(body.workspace_id)) if automatic_mode else None
         # Automatic requests use one explicitly selected specialist by default.
@@ -949,14 +1093,7 @@ async def chat(http_request: Request, body: ChatRequest, response: Response) -> 
             "request_id": request_id,
         }
 
-        explicit_agent_id = body.agent_id if (body.agent_id and body.agent_id not in ("auto", "image") and not body.agent_id.startswith("custom_")) else None
-        registry_agent = get_boss_agent().registry.get_metadata(explicit_agent_id) if explicit_agent_id else None
-        if (
-            body.agent_id not in (None, "auto", "image")
-            and not body.agent_id.startswith("custom_")
-            and body.agent_id not in ADK_BUILTIN_AGENT_IDS
-            and not registry_agent
-        ):
+        if not _is_selectable_agent(body.agent_id):
             raise HTTPException(status_code=422, detail=f"Unknown or disabled agent: {body.agent_id}")
         if body.agent_id and body.agent_id.startswith("custom_") and not custom_config:
             raise HTTPException(status_code=422, detail="Unknown or disabled custom agent")
@@ -969,7 +1106,8 @@ async def chat(http_request: Request, body: ChatRequest, response: Response) -> 
             drive_refresh = http_request.headers.get("X-Drive-Refresh-Token") or google_refresh_token
             output = await _generate_image_message(
                 body.message, user_id, body.workspace_id,
-                drive_access_token=drive_token, drive_refresh_token=drive_refresh
+                drive_access_token=drive_token, drive_refresh_token=drive_refresh,
+                input_images=reference_images,
             )
             result = {"output": output, "citations": [], "agent_traces": [{"agent_id": "image", "event_type": "ImageGeneration", "has_content": True}], "events_count": 1}
         else:
@@ -1040,6 +1178,7 @@ async def chat_stream(
     _chat_log(request_id, "request", "start", input_chars=len(body.message), has_attachments=bool(body.attachments))
     conv_id = body.conversation_id or str(PydanticObjectId())
     is_new = not bool(body.conversation_id)
+    existing = None
 
     # Use authenticated user from JWT if available
     auth_user = getattr(http_request.state, "user", None)
@@ -1058,22 +1197,20 @@ async def chat_stream(
         workspace = await Workspace.get(body.workspace_id)
         if not workspace or (workspace.user_id != user_id and user_id not in workspace.member_ids):
             raise HTTPException(status_code=404, detail="Workspace not found")
-    routed_agent_id = AgentRouter().route_smart(body.message, body.agent_id)
+    routed_agent_id, reference_images = await _resolve_image_request(
+        body, user_id, AgentRouter().route_smart(body.message, body.agent_id), existing
+    )
     automatic_mode = body.agent_id in (None, "auto") and not body.team_agents
     dynamic_plan = plan_dynamic(body.message, bool(body.attachments), bool(body.workspace_id)) if automatic_mode else None
     planned_agent_id = (dynamic_plan or {}).get("steps", [{}])[0].get("agent_id") if dynamic_plan else None
     effective_agent_id = routed_agent_id if routed_agent_id != "auto" else planned_agent_id
     use_dynamic_orchestration = bool(automatic_mode and len((dynamic_plan or {}).get("steps", [])) > 1)
-    fast_path = _use_compact_adk_boss(body, dynamic_plan, automatic_mode)
+    # The compact route has no file context, so a follow-up question about an
+    # earlier upload must use the full runtime.
+    fast_path = _use_compact_adk_boss(body, dynamic_plan, automatic_mode) and not _conversation_has_attachments(existing)
     _chat_log(request_id, "routing", "complete", request_started_at, routed_agent=effective_agent_id, automatic=automatic_mode, supervisor=use_dynamic_orchestration)
     custom_config = await AgentConfig.find_one(AgentConfig.agent_id == body.agent_id, AgentConfig.user_id == user_id, AgentConfig.custom == True) if body.agent_id and body.agent_id.startswith("custom_") else None
-    explicit_registry_agent = get_boss_agent().registry.get_metadata(effective_agent_id) if effective_agent_id else None
-    if (
-        body.agent_id not in (None, "auto", "image")
-        and not body.agent_id.startswith("custom_")
-        and body.agent_id not in ADK_BUILTIN_AGENT_IDS
-        and not explicit_registry_agent
-    ):
+    if not _is_selectable_agent(body.agent_id):
         raise HTTPException(status_code=422, detail=f"Unknown or disabled agent: {body.agent_id}")
     if body.agent_id and body.agent_id.startswith("custom_") and not custom_config:
         raise HTTPException(status_code=422, detail="Unknown or disabled custom agent")
@@ -1090,31 +1227,37 @@ async def chat_stream(
             # Open the response immediately, then prepare optional context while
             # the client is already showing the active assistant state.
             yield f"event: start\ndata: {json.dumps({'conversation_id': conv_id, 'request_id': request_id})}\n\n"
-            from src.services.memory.service import memory_service
             context_started_at = time.perf_counter()
             _chat_log(request_id, "context", "start", fast_path=fast_path)
-            if fast_path:
-                memory_context, attachment_context = "", ""
-                history_snippet = ""
+            memory_context, attachment_context, history_snippet = "", "", ""
+            if routed_agent_id == "image":
+                pass  # The direct image route needs only the prompt and pictures.
+            elif fast_path:
                 if body.conversation_id:
                     try:
-                        async with asyncio.timeout(min(settings.chat_context_timeout_seconds, 1.5)):
+                        async with asyncio.timeout(settings.chat_context_timeout_seconds):
                             history_snippet = await _build_full_conversation_history(
                                 body.conversation_id, max_messages=12, max_chars=12_000
                             )
                     except TimeoutError:
                         history_snippet = ""
             else:
-                try:
-                    async with asyncio.timeout(settings.chat_context_timeout_seconds):
-                        memory_context, attachment_context, history_snippet = await asyncio.gather(
-                            memory_service.build_context(user_id, body.message),
-                            _build_attachment_context(body.attachments, user_id, body.message, conv_id=body.conversation_id),
-                            _build_full_conversation_history(body.conversation_id),
-                        )
-                except TimeoutError:
-                    _chat_log(request_id, "context", "error", context_started_at, error="context timeout")
-                    memory_context, attachment_context, history_snippet = "", "", ""
+                reading = {"id": "attachments", "tool": "read_attachments", "label": "Reading your files"}
+                if body.attachments:
+                    names = ", ".join(attachment.name for attachment in body.attachments)[:160]
+                    yield f"event: tool_call\ndata: {json.dumps({**reading, 'detail': names}, ensure_ascii=False)}\n\n"
+                async for done, value in _await_with_heartbeats(
+                    _load_chat_context(user_id, body.message, body.attachments, body.conversation_id, request_id),
+                    http_request,
+                    settings.chat_attachment_timeout_seconds + 10,
+                ):
+                    if not done:
+                        yield ": heartbeat\n\n"
+                    else:
+                        memory_context, attachment_context, history_snippet = value
+                if body.attachments:
+                    readable = "could not be read in time" not in attachment_context
+                    yield f"event: tool_result\ndata: {json.dumps({**reading, 'ok': readable})}\n\n"
             _chat_log(request_id, "context", "complete", context_started_at, history_chars=len(history_snippet or ""), attachment_chars=len(attachment_context or ""))
             history_prefix = f"=== PREVIOUS CONVERSATION HISTORY ===\n{history_snippet}\n====================================\n\n" if history_snippet else ""
             augmented_message = history_prefix + memory_context + attachment_context + body.message
@@ -1145,10 +1288,18 @@ async def chat_stream(
             if routed_agent_id == "image":
                 drive_token = http_request.headers.get("X-Drive-Access-Token") or stream_google_context["google_access_token"]
                 drive_refresh = http_request.headers.get("X-Drive-Refresh-Token") or stream_google_context["google_refresh_token"]
+                activity = {
+                    "id": "image",
+                    "tool": "generate_image",
+                    "label": "Editing the image" if reference_images else "Creating an image",
+                }
+                yield f"event: agent\ndata: {json.dumps({'agent_id': 'image'})}\n\n"
+                yield f"event: tool_call\ndata: {json.dumps({**activity, 'detail': body.message[:160]}, ensure_ascii=False)}\n\n"
                 async for done, value in _await_with_heartbeats(
                     _generate_image_message(
                         body.message, user_id, body.workspace_id,
                         drive_access_token=drive_token, drive_refresh_token=drive_refresh,
+                        input_images=reference_images,
                     ),
                     http_request,
                     settings.chat_stream_timeout_seconds,
@@ -1157,7 +1308,7 @@ async def chat_stream(
                         yield ": heartbeat\n\n"
                     else:
                         accumulated_output = value
-                yield f"event: agent\ndata: {json.dumps({'agent_id': 'image'})}\n\n"
+                yield f"event: tool_result\ndata: {json.dumps({**activity, 'ok': True})}\n\n"
                 yield f"event: chunk\ndata: {json.dumps({'text': accumulated_output})}\n\n"
                 attachments_data = [a.model_dump() for a in body.attachments] if body.attachments else None
                 await _save_messages(

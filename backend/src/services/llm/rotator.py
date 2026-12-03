@@ -268,13 +268,41 @@ class RotatingProvider(BaseLLMProvider):
         mime_type: str = "image/png",
         max_output_tokens: int = 4096,
     ) -> str:
-        return await self._try_all(
-            "generate_multimodal",
-            prompt=prompt,
-            image_bytes=image_bytes,
-            mime_type=mime_type,
-            max_output_tokens=max_output_tokens,
+        """Try only providers that can see images, best first.
+
+        This does not move the text rotation cursor: answering one image
+        question must not change which model handles ordinary chat.
+        """
+        def can_see(provider: BaseLLMProvider) -> bool:
+            return bool(getattr(provider, "vision_model", "")) or provider.supports_vision
+
+        priority = {"Cloudflare": 1, "OpenRouter": 2}
+        candidates = sorted(
+            (provider for provider in self.providers if can_see(provider)),
+            key=lambda provider: priority.get(getattr(provider, "name", ""), 0),
         )
+        if not candidates:
+            raise NotImplementedError("No configured LLM provider supports image inputs")
+        last_error: Exception | None = None
+        for provider in candidates:
+            try:
+                result = await provider.generate_multimodal(
+                    prompt=prompt,
+                    image_bytes=image_bytes,
+                    mime_type=mime_type,
+                    max_output_tokens=max_output_tokens,
+                )
+                if result and result.strip():
+                    return result
+                last_error = EmptyProviderResponse("Vision provider returned an empty response")
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    "Vision provider %s failed: %s",
+                    getattr(provider, "name", type(provider).__name__),
+                    str(exc)[:300],
+                )
+        raise last_error  # type: ignore[misc]
 
     async def generate_stream(
         self,

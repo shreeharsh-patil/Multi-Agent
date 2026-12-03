@@ -64,7 +64,10 @@ class ChromaVectorStore(VectorStore):
                 collection_obj.query,
                 query_embeddings=[query_embedding],
                 n_results=top_k,
-                where=filter_dict,
+                # Chroma accepts one condition per level, so combine several.
+                where={"$and": [{key: value} for key, value in filter_dict.items()]}
+                if filter_dict and len(filter_dict) > 1
+                else filter_dict,
             )
             hits = []
             if results["ids"] and results["ids"][0]:

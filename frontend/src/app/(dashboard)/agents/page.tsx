@@ -1,5 +1,7 @@
 'use client'
 
+import { PageHeader } from '@/components/page-header'
+import Link from 'next/link'
 import { useState, useEffect } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -22,7 +24,7 @@ import {
   Plus,
   Send,
   X,
-  Sparkles,
+  MessageSquare,
   CheckCircle,
   Terminal,
   Zap,
@@ -218,33 +220,15 @@ export default function AgentsPage() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 sm:space-y-8">
-      {/* Header Banner */}
-      <div className="flex min-w-0 flex-col gap-4 border-b border-border pb-6 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="shrink-0 rounded-xl border border-primary/20 bg-primary/10 p-2.5 text-primary">
-              <Sparkles className="h-6 w-6" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                {loading ? 'Specialized' : totalAgents} Specialized AI Agents
-              </h1>
-              <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-                Catalog specialists across 10 functional departments including native Internet Intelligence division, plus core and custom agents in the active registry
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center lg:shrink-0 lg:justify-end">
-          <Badge variant="outline" className="w-fit shrink-0 whitespace-nowrap border-primary/30 bg-primary/5 px-3 py-1 text-xs text-primary">
-            <CheckCircle className="mr-1 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-            {loading ? 'Loading agents' : `${totalAgents} Agents Active`}
-          </Badge>
-          <Button onClick={() => setBuilderOpen(true)} className="w-full gap-2 shadow-sm sm:w-auto">
-            <Plus className="h-4 w-4 shrink-0" /> Create Custom Agent
+      <PageHeader
+        title="Agents"
+        description={loading ? 'Loading the agent list.' : `${totalAgents} specialists. Chat picks the right ones for you, or you can talk to one directly.`}
+        actions={
+          <Button onClick={() => setBuilderOpen(true)} className="gap-2">
+            <Plus className="h-4 w-4" /> New agent
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Search & Department Selector */}
       <div className="space-y-4">
@@ -253,7 +237,7 @@ export default function AgentsPage() {
           <Input
             type="search"
             aria-label="Search agents"
-            placeholder="Search agents by name, capability, or slug ID..."
+            placeholder="Search by name or skill"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-9"
@@ -286,7 +270,7 @@ export default function AgentsPage() {
                 <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{dept}</span>
                 <span
-                  className={`ml-1 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+                  className={`ml-1 shrink-0 rounded-full px-1.5 py-0.5 text-xs ${
                     isActive ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
                   }`}
                 >
@@ -302,7 +286,7 @@ export default function AgentsPage() {
       {loading ? (
         <div className="flex flex-col items-center justify-center py-20 gap-3 text-muted-foreground">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
-          <p className="text-sm">Loading specialized agent registry...</p>
+          <p className="text-sm">Loading agents</p>
         </div>
       ) : error ? (
         <div className="p-4 rounded-lg bg-destructive/10 text-destructive text-sm border border-destructive/20">
@@ -311,8 +295,8 @@ export default function AgentsPage() {
       ) : filteredAgents.length === 0 ? (
         <div className="text-center py-16 border rounded-xl border-dashed">
           <Bot className="w-10 h-10 mx-auto text-muted-foreground mb-3 opacity-40" />
-          <h3 className="text-base font-semibold">No specialized agents found</h3>
-          <p className="text-xs text-muted-foreground mt-1">Try adjusting your search query or department filter.</p>
+          <h3 className="text-base font-semibold">No agents found</h3>
+          <p className="text-xs text-muted-foreground mt-1">Try another word or department.</p>
         </div>
       ) : (
         <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
@@ -333,15 +317,10 @@ export default function AgentsPage() {
                         <CardTitle className="break-words text-base font-semibold [word-break:normal] transition-colors group-hover:text-primary">
                           {agent.name}
                         </CardTitle>
-                        <p className="truncate font-mono text-[11px] text-muted-foreground" title={agent.id}>{agent.id}</p>
+                        {agent.department && <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{agent.department}</p>}
                       </div>
                   </div>
-                  {agent.department && (
-                    <Badge variant="outline" className="mt-3 max-w-full self-start whitespace-nowrap bg-muted/50 px-2 py-0.5 text-[10px]">
-                      {agent.department}
-                    </Badge>
-                  )}
-                  <CardDescription className="mt-3 line-clamp-3 break-words text-xs leading-relaxed [word-break:normal]">
+                  <CardDescription className="mt-3 line-clamp-3 break-words text-sm leading-relaxed [word-break:normal]">
                     {agent.description}
                   </CardDescription>
                 </CardHeader>
@@ -354,13 +333,13 @@ export default function AgentsPage() {
                         <Badge
                           key={cap}
                           variant="secondary"
-                          className="max-w-full truncate bg-secondary/60 px-2 py-0 text-[10px] font-normal text-secondary-foreground"
+                          className="max-w-full truncate rounded-md border-0 bg-muted px-2 py-0.5 text-xs font-normal normal-case tracking-normal text-muted-foreground"
                         >
-                          {cap}
+                          {cap.replace(/_/g, ' ')}
                         </Badge>
                       ))}
                       {agent.capabilities.length > 4 && (
-                        <span className="text-[10px] text-muted-foreground self-center">
+                        <span className="text-xs text-muted-foreground self-center">
                           +{agent.capabilities.length - 4} more
                         </span>
                       )}
@@ -377,9 +356,14 @@ export default function AgentsPage() {
                         setTestMessage('')
                         setTestOutput('')
                       }}
-                      className="w-full text-xs gap-1.5"
+                      className="flex-1 gap-1.5 text-[13px]"
                     >
-                      <Terminal className="w-3.5 h-3.5" /> Test Specialist
+                      <Terminal className="h-4 w-4" /> Quick test
+                    </Button>
+                    <Button asChild variant="outline" size="sm" className="flex-1 gap-1.5 bg-card text-[13px] text-primary hover:text-primary">
+                      <Link href={`/chat?agent=${encodeURIComponent(agent.id)}`}>
+                        <MessageSquare className="h-4 w-4" /> Chat
+                      </Link>
                     </Button>
                   </div>
                 </CardContent>
@@ -411,13 +395,13 @@ export default function AgentsPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-medium">Test Prompt</label>
+              <label className="text-xs font-medium">Question</label>
               <Textarea
                 placeholder={`Ask ${testFor.name} a specialized question...`}
                 value={testMessage}
                 onChange={(e) => setTestMessage(e.target.value)}
                 rows={3}
-                className="text-xs font-mono"
+                
               />
             </div>
 
@@ -427,13 +411,13 @@ export default function AgentsPage() {
               className="w-full gap-2"
             >
               {testRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              {testRunning ? 'Executing Specialist Agent...' : 'Run Execution'}
+              {testRunning ? 'Running' : 'Run'}
             </Button>
 
             {testOutput && (
               <div className="space-y-1.5 pt-2">
-                <label className="text-xs font-medium text-muted-foreground">Execution Output</label>
-                <div className="p-3.5 rounded-lg bg-muted/60 text-xs font-mono max-h-60 overflow-y-auto whitespace-pre-wrap border border-border">
+                <label className="text-xs font-medium text-muted-foreground">Answer</label>
+                <div className="p-3.5 rounded-lg bg-secondary text-sm leading-relaxed max-h-60 overflow-y-auto whitespace-pre-wrap border border-border">
                   {testOutput}
                 </div>
               </div>
@@ -454,7 +438,7 @@ export default function AgentsPage() {
               <X className="w-5 h-5" />
             </button>
             <h3 className="font-semibold text-lg flex items-center gap-2">
-              <Plus className="w-5 h-5 text-primary" /> Create Custom Agent
+              <Plus className="w-5 h-5 text-primary" /> New agent
             </h3>
 
             <div className="space-y-3">
@@ -477,9 +461,9 @@ export default function AgentsPage() {
                 />
               </div>
               <div>
-                <label className="text-xs font-medium">System Instructions</label>
+                <label className="text-xs font-medium">Instructions</label>
                 <Textarea
-                  placeholder="Define the prompt system instructions..."
+                  placeholder="How should this agent behave?"
                   value={draft.system_instruction}
                   onChange={(e) => setDraft({ ...draft, system_instruction: e.target.value })}
                   rows={4}
@@ -490,7 +474,7 @@ export default function AgentsPage() {
 
             <Button onClick={handleCreateCustom} disabled={saving} className="w-full gap-2">
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-              {saving ? 'Registering Agent...' : 'Register Custom Agent'}
+              {saving ? 'Saving' : 'Save agent'}
             </Button>
           </div>
         </div>

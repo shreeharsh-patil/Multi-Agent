@@ -9,7 +9,7 @@ from beanie import PydanticObjectId
 from src.models.memory import MemoryItem
 from src.models.user import User
 from src.services.rag.embeddings import embedding_service
-from src.services.vector_store.factory import get_vector_store
+from src.services.vector_store.factory import open_vector_store
 from src.utils.db import get_motor_collection
 from src.utils.logger import logger
 
@@ -129,19 +129,24 @@ class MemoryService:
                 pinned=pinned,
             )
 
-        embedding = await embedding_service.embed_text(memory.content)
-        memory.embedding = embedding
         if memory.id:
             await memory.save()
         else:
             await memory.insert()
+        await self._index(memory)
+        logger.info("Stored memory %s for user %s", memory.key, user_id)
+        return memory
 
-        await get_vector_store().store_embeddings(
-            collection=self.collection,
+    async def _index(self, memory: MemoryItem) -> None:
+        embedding, model = await embedding_service.embed(memory.content)
+        if not embedding:
+            return
+        await (await open_vector_store()).store_embeddings(
+            collection=embedding_service.collection_for(self.collection, model),
             ids=[str(memory.id)],
             embeddings=[embedding],
             payloads=[{
-                "user_id": user_id,
+                "user_id": memory.user_id,
                 "key": memory.key,
                 "content": memory.content,
                 "type": memory.type,
@@ -150,15 +155,21 @@ class MemoryService:
                 "status": memory.status,
             }],
         )
-        logger.info("Stored memory %s for user %s", memory.key, user_id)
-        return memory
+
+    async def _unindex(self, memory_ids: list[str]) -> None:
+        store = await open_vector_store()
+        for collection in (self.collection, *embedding_service.collections(self.collection)):
+            await store.delete(collection, memory_ids)
 
     async def search(self, user_id: str, query: str, top_k: int = 5) -> list[dict]:
         if not await self.is_enabled(user_id):
             return []
-        results = await get_vector_store().search(
-            collection=self.collection,
-            query_embedding=await embedding_service.embed_text(query),
+        query_embedding, model = await embedding_service.embed(query)
+        if not query_embedding:
+            return []
+        results = await (await open_vector_store()).search(
+            collection=embedding_service.collection_for(self.collection, model),
+            query_embedding=query_embedding,
             top_k=top_k,
             filter_dict={"user_id": user_id},
         )
@@ -172,12 +183,28 @@ class MemoryService:
             )
         return active
 
+    async def _saved(self, user_id: str, limit: int) -> list[dict]:
+        """Pinned and most recent memories, for when similarity search has nothing."""
+        if not await self.is_enabled(user_id):
+            return []
+        return [
+            {"content": item.content, "metadata": {"category": item.category, "confidence": item.confidence}}
+            for item in await self.list_items(user_id, limit=limit)
+        ]
+
     async def build_context(self, user_id: str, query: str, top_k: int = 5) -> str:
-        try:
-            async with asyncio.timeout(0.5):
-                memories = await self.search(user_id, query, top_k)
-        except Exception:
-            return ""
+        memories: list[dict] = []
+        for lookup, seconds in (
+            (lambda: self.search(user_id, query, top_k), 1.5),
+            (lambda: self._saved(user_id, top_k), 1.0),
+        ):
+            try:
+                async with asyncio.timeout(seconds):
+                    memories = await lookup()
+            except Exception as exc:
+                logger.info("Memory lookup skipped: %s", type(exc).__name__)
+            if memories:
+                break
         if not memories:
             return ""
         lines = []
@@ -225,20 +252,11 @@ class MemoryService:
             if field in changes and changes[field] is not None:
                 setattr(memory, field, changes[field])
         memory.updated_at = datetime.now(timezone.utc)
-        if "content" in changes:
-            memory.embedding = await embedding_service.embed_text(memory.content)
         await memory.save()
         if memory.status == "active":
-            await get_vector_store().store_embeddings(
-                self.collection,
-                [str(memory.id)],
-                [memory.embedding or await embedding_service.embed_text(memory.content)],
-                [{"user_id": user_id, "key": memory.key, "content": memory.content,
-                  "type": memory.type, "category": memory.category,
-                  "confidence": memory.confidence, "status": memory.status}],
-            )
+            await self._index(memory)
         else:
-            await get_vector_store().delete(self.collection, [str(memory.id)])
+            await self._unindex([str(memory.id)])
         return memory
 
     async def delete(self, user_id: str, memory_id: str) -> bool:
@@ -246,7 +264,7 @@ class MemoryService:
         if not memory or memory.user_id != user_id:
             return False
         await memory.delete()
-        await get_vector_store().delete(self.collection, [memory_id])
+        await self._unindex([memory_id])
         return True
 
     async def clear(self, user_id: str) -> int:
@@ -254,7 +272,7 @@ class MemoryService:
         ids = [str(item.id) for item in memories]
         if memories:
             await MemoryItem.find(MemoryItem.user_id == user_id).delete()
-            await get_vector_store().delete(self.collection, ids)
+            await self._unindex(ids)
         return len(ids)
 
     async def extract_from_exchange(
@@ -390,7 +408,7 @@ Assistant: {assistant_message[:1000]}"""
                 it.status = "archived"
                 it.updated_at = now
                 await it.save()
-                await get_vector_store().delete(self.collection, [str(it.id)])
+                await self._unindex([str(it.id)])
                 archived += 1
 
         return {

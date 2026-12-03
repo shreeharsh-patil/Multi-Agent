@@ -1,5 +1,6 @@
 import re
 from typing import Optional
+from src.orchestrator.image_intent import is_unambiguous_generation
 from src.utils.logger import logger
 
 
@@ -72,6 +73,8 @@ class AgentRouter:
     def route(self, user_input: str) -> Optional[str]:
         for pattern, agent_id in self.routing_rules:
             if re.search(pattern, user_input):
+                if agent_id == "image" and not is_unambiguous_generation(user_input):
+                    continue
                 logger.info(f"Routed to agent: {agent_id}", extra={"input": user_input[:100]})
                 return agent_id
         return None

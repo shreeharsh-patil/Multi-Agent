@@ -9,7 +9,7 @@ so its free-tier cold start (~30-60s) doesn't delay the first real request.
 
 import asyncio
 from typing import Optional
-from src.config import settings
+from src.config import settings, split_cloudflare_credentials
 from src.utils.logger import logger
 from src.services.llm.base import BaseLLMProvider
 from src.services.llm.gemini_provider import GeminiProvider
@@ -49,14 +49,16 @@ def _build_providers() -> list[BaseLLMProvider]:
             api_key=settings.groq_api_key,
             model=groq_model,
             base_url="https://api.groq.com/openai/v1",
-            timeout_seconds=10,
+            timeout_seconds=20,
+            # Without this Groq returns Qwen's chain of thought as answer text.
+            extra_body={"reasoning_format": "hidden"} if groq_model.startswith("qwen/") else None,
         ))
 
     if settings.aiand_api_key:
         aiand_model = settings.aiand_model
         if "qwen-2.5" in aiand_model or "qwen2.5" in aiand_model:
-            logger.warning("AIAND_MODEL %s is invalid/retired; using qwen/qwen3.6-27b instead", aiand_model)
-            aiand_model = "qwen/qwen3.6-27b"
+            logger.warning("AIAND_MODEL %s is invalid/retired; using qwen/qwen3.8-27b instead", aiand_model)
+            aiand_model = "qwen/qwen3.8-27b"
         providers.append(OpenAICompatibleProvider(
             name="AIand",
             api_key=settings.aiand_api_key,
@@ -75,7 +77,8 @@ def _build_providers() -> list[BaseLLMProvider]:
             api_key=settings.openrouter_api_key,
             model=openrouter_model,
             base_url=settings.openrouter_base_url,
-            timeout_seconds=10,
+            timeout_seconds=30,
+            vision_model=settings.openrouter_vision_model,
         ))
 
     if settings.mistral_api_key:
@@ -84,7 +87,7 @@ def _build_providers() -> list[BaseLLMProvider]:
             api_key=settings.mistral_api_key,
             model=settings.mistral_model,
             base_url=settings.mistral_base_url,
-            timeout_seconds=10,
+            timeout_seconds=20,
         ))
 
     if settings.nararouter_api_key:
@@ -93,7 +96,7 @@ def _build_providers() -> list[BaseLLMProvider]:
             api_key=settings.nararouter_api_key,
             model=settings.nararouter_model,
             base_url=settings.nararouter_base_url,
-            timeout_seconds=10,
+            timeout_seconds=20,
         ))
 
     if settings.kimi_api_key:
@@ -107,6 +110,20 @@ def _build_providers() -> list[BaseLLMProvider]:
 
     if settings.gemini_api_key:
         providers.append(GeminiProvider())
+
+    # Workers AI serves an OpenAI-compatible API with the image credentials. It
+    # is the last text fallback but the first vision fallback after Gemini.
+    for account_id, token in split_cloudflare_credentials(
+        settings.cloudflare_account_id, settings.cloudflare_api_token
+    ):
+        providers.append(OpenAICompatibleProvider(
+            name="Cloudflare",
+            api_key=token,
+            model=settings.cloudflare_chat_model,
+            base_url=f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+            timeout_seconds=45,
+            vision_model=settings.cloudflare_vision_model,
+        ))
 
     logger.info(f"Auto-discovered {len(providers)} LLM provider(s): {[type(p).__name__ if hasattr(type(p), '__name__') else str(type(p)) for p in providers]}")
     return providers

@@ -140,9 +140,26 @@ _RECENCY_RE = re.compile(
 _EXTERNAL_ENTITY_QUESTION_RE = re.compile(
     r"(?ix)\b(?:what\s+is|who\s+is|tell\s+me\s+about|information\s+about|details\s+about|where\s+is|where's)\b"
 )
+# Only the institution words ignore case. Applying it to the acronym branch made
+# every three-letter word look like an unknown acronym, so "What is recursion?"
+# and "What is 23*19?" were answered with a verification refusal.
 _EXTERNAL_ENTITY_SIGNAL_RE = re.compile(
-    r"(?i)(?:\b[A-Z][A-Z0-9&.-]{2,}\b|\b(?:college|university|institute|company|organisation|organization|campus|hospital|school)\b)"
+    r"(?:\b[A-Z][A-Z0-9&.-]{2,}\b|\b(?i:who\s+is)\s+[A-Z][a-z]+|"
+    r"(?i:\b(?:college|university|institute|company|organisation|organization|campus|hospital|school)\b))"
 )
+# Textbook acronyms describe timeless concepts, not organisations to look up.
+_CONCEPT_ACRONYM_RE = re.compile(
+    r"\b(?:HTTPS?|HTML|CSS|SQL|NOSQL|JSON|XML|YAML|REST|API|SDK|TCP|UDP|DNS|SSH|SSL|TLS|FTP|URL|URI|OOP|DSA|"
+    r"CPU|GPU|RAM|ROM|SSD|BIOS|USB|LAN|WAN|VPN|LLM|NLP|CNN|RNN|GAN|RAG|DNA|RNA|ATP|PCR|BMI|LCM|HCF|GCD|"
+    r"BODMAS|PEMDAS|ACID|CRUD|MVC|JWT|CORS|CSRF|XSS|DOM|GDP|EBITDA|EPS|GST|KPI|ROI)\b"
+)
+
+
+def _names_external_entity(request_text: str) -> bool:
+    return bool(
+        _EXTERNAL_ENTITY_QUESTION_RE.search(request_text)
+        and _EXTERNAL_ENTITY_SIGNAL_RE.search(_CONCEPT_ACRONYM_RE.sub("", request_text))
+    )
 _URL_RE = re.compile(r"https?://", re.I)
 
 
@@ -202,10 +219,7 @@ def _requires_live_verification(message: str) -> bool:
         or _RELATIVE_EVENT_RE.search(request_text)
         or _EXTERNAL_FACT_RE.search(request_text)
         or _RECENCY_RE.search(request_text)
-        or (
-            _EXTERNAL_ENTITY_QUESTION_RE.search(request_text)
-            and _EXTERNAL_ENTITY_SIGNAL_RE.search(request_text)
-        )
+        or _names_external_entity(request_text)
     )
 
 
@@ -312,10 +326,7 @@ def _entity_terms(request_text: str) -> tuple[str | None, list[str], list[str]]:
 def _is_entity_lookup_request(request_text: str) -> bool:
     return bool(
         _EXTERNAL_FACT_RE.search(request_text)
-        or (
-            _EXTERNAL_ENTITY_QUESTION_RE.search(request_text)
-            and _EXTERNAL_ENTITY_SIGNAL_RE.search(request_text)
-        )
+        or _names_external_entity(request_text)
     )
 
 
@@ -473,6 +484,13 @@ async def _cleanup_session(runner_module: Any, user_id: str, session_id: str) ->
         # Cleanup must not turn a successful assistant response into an HTTP
         # failure. In-memory sessions are process-local even on older ADK builds.
         return
+
+
+def _with_images(output: str, completed: dict[str, Any] | None) -> str:
+    """Keep pictures the image tool made when text is rewritten or replaced."""
+    from src.adk.runner import missing_image_markdown
+
+    return output + missing_image_markdown(output, list((completed or {}).get("images") or []))
 
 
 def _stream_pieces(text: str) -> list[str]:
@@ -768,14 +786,14 @@ def install_chat_quality_runtime() -> None:
                 if _requires_live_verification(message):
                     rescue = await _grounded_rescue(message)
                     if rescue:
-                        result["output"] = rescue["output"]
+                        result["output"] = _with_images(rescue["output"], result)
                         result["citations"] = rescue["citations"]
                         result.setdefault("agent_traces", []).append(
                             {"agent_id": "grounding_rescue", "event_type": "WebSearchRecovery", "has_content": True}
                         )
                         result["events_count"] = int(result.get("events_count", 0) or 0) + 1
                         return result
-                    result["output"] = _grounding_unavailable_message()
+                    result["output"] = _with_images(_grounding_unavailable_message(), result)
                     return result
                 result["output"] = await _direct_answer(message)
                 result.setdefault("agent_traces", []).append(
@@ -789,14 +807,14 @@ def install_chat_quality_runtime() -> None:
             ):
                 rescue = await _grounded_rescue(message)
                 if rescue:
-                    result["output"] = rescue["output"]
+                    result["output"] = _with_images(rescue["output"], result)
                     result["citations"] = rescue["citations"]
                     result.setdefault("agent_traces", []).append(
                         {"agent_id": "grounding_rescue", "event_type": "MissingEvidenceRecovery", "has_content": True}
                     )
                     result["events_count"] = int(result.get("events_count", 0) or 0) + 1
                     return result
-                result["output"] = _grounding_unavailable_message()
+                result["output"] = _with_images(_grounding_unavailable_message(), result)
                 result.setdefault("agent_traces", []).append(
                     {"agent_id": "grounding_guard", "event_type": "MissingExternalEvidence", "has_content": False}
                 )
@@ -813,7 +831,7 @@ def install_chat_quality_runtime() -> None:
                 None,
             )
             if final_content_agent and not _is_user_facing(final_content_agent):
-                result["output"] = await _synthesize_draft(message, output)
+                result["output"] = _with_images(await _synthesize_draft(message, output), result)
                 result.setdefault("agent_traces", []).append(
                     {"agent_id": "final_synthesizer", "event_type": "QualitySynthesis", "has_content": True}
                 )
@@ -956,6 +974,7 @@ def install_chat_quality_runtime() -> None:
                     if evidence_output and not _has_external_evidence(evidence_output, completed_citations):
                         rescue = await _grounded_rescue(message)
                         if rescue:
+                            rescue["output"] = _with_images(rescue["output"], pending_completed)
                             yield {"event": "agent", "data": {"agent_id": "grounding_rescue"}}
                             for piece in _stream_pieces(rescue["output"]):
                                 yield {"event": "chunk", "data": {"text": piece}}
@@ -968,7 +987,7 @@ def install_chat_quality_runtime() -> None:
                                 },
                             }
                             return
-                        output = _grounding_unavailable_message()
+                        output = _with_images(_grounding_unavailable_message(), pending_completed)
                         for piece in _stream_pieces(output):
                             yield {"event": "chunk", "data": {"text": piece}}
                         yield {"event": "error", "data": {"error": output, "conversation_id": conversation_id}}
@@ -979,6 +998,13 @@ def install_chat_quality_runtime() -> None:
                         return
 
                 if boss_output:
+                    # Pictures made by a specialist arrive outside Boss's text.
+                    with_images = _with_images(boss_output, pending_completed)
+                    if with_images != boss_output:
+                        boss_chunks.append(with_images[len(boss_output):])
+                        if not verification_required:
+                            yield {"event": "chunk", "data": {"text": boss_chunks[-1]}}
+                        boss_output = with_images
                     if verification_required:
                         for piece in boss_chunks:
                             yield {"event": "chunk", "data": {"text": piece}}
@@ -1013,6 +1039,10 @@ def install_chat_quality_runtime() -> None:
                                 final_chunks.append(piece)
                                 yield {"event": "chunk", "data": {"text": piece}}
                     final_output = "".join(final_chunks).strip() or completed_output
+                    with_images = _with_images(final_output, pending_completed)
+                    if with_images != final_output:
+                        yield {"event": "chunk", "data": {"text": with_images[len(final_output):]}}
+                        final_output = with_images
                     yield {
                         "event": "completed",
                         "data": {

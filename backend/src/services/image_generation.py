@@ -1,4 +1,7 @@
+import asyncio
 import base64
+import io
+import re
 import time
 import urllib.parse
 import uuid
@@ -9,7 +12,7 @@ from typing import Any, Optional
 
 import httpx
 
-from src.config import settings
+from src.config import settings, split_cloudflare_credentials
 from src.models.document import Document
 from src.utils.logger import logger
 
@@ -22,7 +25,24 @@ MODEL_FLUX_2_KLEIN_9B = "@cf/black-forest-labs/flux-2-klein-9b"
 MODEL_FLUX_2_KLEIN_4B = "@cf/black-forest-labs/flux-2-klein-4b"
 MODEL_FLUX_1_SCHNELL = "@cf/black-forest-labs/flux-1-schnell"
 MODEL_SDXL_LIGHTNING = "@cf/bytedance/stable-diffusion-xl-lightning"
-_FLUX2_MULTIPART_MODELS = {MODEL_FLUX_2_KLEIN_9B, MODEL_FLUX_2_KLEIN_4B}
+MODEL_FLUX_2_DEV = "@cf/black-forest-labs/flux-2-dev"
+MODEL_LUCID_ORIGIN = "@cf/leonardo/lucid-origin"
+MODEL_PHOENIX = "@cf/leonardo/phoenix-1.0"
+_FLUX2_MULTIPART_MODELS = {MODEL_FLUX_2_KLEIN_9B, MODEL_FLUX_2_KLEIN_4B, MODEL_FLUX_2_DEV}
+_GENERATION_MODELS = (
+    MODEL_FLUX_2_KLEIN_9B,
+    MODEL_FLUX_2_KLEIN_4B,
+    MODEL_FLUX_1_SCHNELL,
+    MODEL_LUCID_ORIGIN,
+    MODEL_PHOENIX,
+    MODEL_SDXL_LIGHTNING,
+)
+# Only FLUX.2 accepts reference images, so edits never fall back to a model
+# that would silently ignore the picture the user attached.
+_EDIT_MODELS = (MODEL_FLUX_2_KLEIN_9B, MODEL_FLUX_2_KLEIN_4B, MODEL_FLUX_2_DEV)
+_MAX_REFERENCE_IMAGES = 4
+_MAX_REFERENCE_EDGE = 504  # FLUX.2 on Workers AI requires inputs under 512px.
+_FLUX_1_MAX_PROMPT_CHARS = 2048
 _SUPPORTED_IMAGE_PROVIDERS = {"auto", "cloudflare", "openai", "stability", "pollinations"}
 
 
@@ -47,6 +67,32 @@ def _parse_size(size: str) -> tuple[int, int]:
     # Keep provider requests within Cloudflare's documented dimensions and
     # avoid accidentally allocating extremely large buffers from user input.
     return max(256, min(width, 1920)), max(256, min(height, 1920))
+
+
+def infer_image_size(prompt: str) -> str:
+    """Pick a canvas shape from the wording of the request."""
+    explicit = re.search(r"\b(\d{3,4})\s*[x×]\s*(\d{3,4})\b", prompt or "", re.I)
+    if explicit:
+        return f"{explicit.group(1)}x{explicit.group(2)}"
+    if re.search(r"(?i)\b(?:portrait orientation|vertical|phone wallpaper|mobile wallpaper|story|9:16|poster|book cover)\b", prompt or ""):
+        return "768x1344"
+    if re.search(r"(?i)\b(?:landscape orientation|horizontal|wide(?:screen)?|banner|desktop wallpaper|wallpaper|thumbnail|hero image|panorama|16:9)\b", prompt or ""):
+        return "1344x768"
+    return "1024x1024"
+
+
+def _prepare_reference_image(image: str | bytes) -> bytes:
+    """Validate a reference image and shrink it to the provider's limit."""
+    raw = _decode_base64_image(image) if isinstance(image, str) else bytes(image)
+    _detect_image_format(raw)
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(raw)) as source:
+        picture = ImageOps.exif_transpose(source).convert("RGB")
+        picture.thumbnail((_MAX_REFERENCE_EDGE, _MAX_REFERENCE_EDGE))
+        output = io.BytesIO()
+        picture.save(output, format="PNG")
+        return output.getvalue()
 
 
 def _detect_image_format(image_bytes: bytes) -> tuple[str, str]:
@@ -94,6 +140,30 @@ def _extract_cloudflare_image(response: httpx.Response) -> bytes:
     raise RuntimeError(f"Cloudflare returned an unexpected content type: {content_type or 'unknown'}")
 
 
+class CloudflareImageError(RuntimeError):
+    """A failed Workers AI call, with enough detail to choose the next route."""
+
+    def __init__(self, message: str, status_code: int):
+        super().__init__(message)
+        self.status_code = status_code
+
+    @property
+    def credential_exhausted(self) -> bool:
+        """The account or token is the problem, so other models would fail too."""
+        return self.status_code in {401, 403, 429}
+
+
+def _cloudflare_json_payload(model: str, prompt: str, width: int, height: int, seed: Optional[int]) -> dict[str, Any]:
+    """Build the exact body each JSON model's schema accepts."""
+    if model == MODEL_FLUX_1_SCHNELL:
+        # Its schema forbids additional properties: width/height/seed are a 400.
+        return {"prompt": prompt[:_FLUX_1_MAX_PROMPT_CHARS], "steps": 6}
+    payload: dict[str, Any] = {"prompt": prompt, "width": width, "height": height}
+    if seed is not None:
+        payload["seed"] = seed
+    return payload
+
+
 class ImageGenerationService:
     """Cloudflare Workers AI image generation with model/key fallback.
 
@@ -102,9 +172,9 @@ class ImageGenerationService:
     """
 
     def __init__(self):
-        self.account_ids = [a.strip() for a in settings.cloudflare_account_id.split(",") if a.strip()]
-        self.api_tokens = [t.strip() for t in settings.cloudflare_api_token.split(",") if t.strip()]
-        self.key_pairs = list(zip(self.account_ids, self.api_tokens))
+        self.key_pairs = split_cloudflare_credentials(
+            settings.cloudflare_account_id, settings.cloudflare_api_token
+        )
 
     async def _call_cloudflare_model(
         self,
@@ -129,14 +199,8 @@ class ImageGenerationService:
                 ]
                 if seed is not None:
                     multipart.append(("seed", (None, str(seed))))
-                for index, image in enumerate((input_images or [])[:4]):
-                    if isinstance(image, str):
-                        image_bytes = _decode_base64_image(image)
-                    elif isinstance(image, (bytes, bytearray)):
-                        image_bytes = bytes(image)
-                        _detect_image_format(image_bytes)
-                    else:
-                        continue
+                for index, image in enumerate((input_images or [])[:_MAX_REFERENCE_IMAGES]):
+                    image_bytes = await asyncio.to_thread(_prepare_reference_image, image)
                     multipart.append(
                         (f"input_image_{index}", (f"input-{index}.png", image_bytes, "image/png"))
                     )
@@ -146,11 +210,7 @@ class ImageGenerationService:
                     files=multipart,
                 )
             else:
-                payload: dict[str, Any] = {"prompt": prompt, "width": width, "height": height}
-                if seed is not None:
-                    payload["seed"] = seed
-                if input_images:
-                    payload["image"] = input_images[0]
+                payload = _cloudflare_json_payload(model, prompt, width, height, seed)
                 response = await http.post(
                     url,
                     headers={
@@ -171,7 +231,10 @@ class ImageGenerationService:
             except Exception:
                 pass
             suffix = f": {detail[:200]}" if detail else ""
-            raise RuntimeError(f"Cloudflare image model {model} failed with HTTP {response.status_code}{suffix}")
+            raise CloudflareImageError(
+                f"Cloudflare image model {model} failed with HTTP {response.status_code}{suffix}",
+                response.status_code,
+            )
 
         return _extract_cloudflare_image(response)
 
@@ -189,18 +252,10 @@ class ImageGenerationService:
         """Generate through Cloudflare, optionally falling back to Pollinations."""
         del aspect_ratio  # width/height are the provider inputs used today.
         start_t = time.time()
-        target_model = model or MODEL_FLUX_2_KLEIN_9B
-        fallback_models = [
-            target_model,
-            MODEL_FLUX_2_KLEIN_9B,
-            MODEL_FLUX_2_KLEIN_4B,
-            MODEL_FLUX_1_SCHNELL,
-            MODEL_SDXL_LIGHTNING,
-        ]
-        models_to_try: list[str] = []
-        for candidate in fallback_models:
-            if candidate not in models_to_try:
-                models_to_try.append(candidate)
+        fallback_models = _EDIT_MODELS if input_images else _GENERATION_MODELS
+        models_to_try = list(dict.fromkeys([*([model] if model else []), *fallback_models]))
+        # Pollinations cannot edit a supplied picture.
+        allow_public_fallback = allow_public_fallback and not input_images
 
         if not self.key_pairs:
             if allow_public_fallback:
@@ -208,8 +263,11 @@ class ImageGenerationService:
             raise ValueError("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not configured")
 
         last_error: Exception | None = None
+        exhausted: set[tuple[str, str]] = set()
         for current_model in models_to_try:
             for account_id, token in self.key_pairs:
+                if (account_id, token) in exhausted:
+                    continue
                 try:
                     image_bytes = await self._call_cloudflare_model(
                         account_id,
@@ -239,6 +297,8 @@ class ImageGenerationService:
                     }
                 except Exception as exc:
                     last_error = exc
+                    if isinstance(exc, CloudflareImageError) and exc.credential_exhausted:
+                        exhausted.add((account_id, token))
                     logger.warning(
                         "Cloudflare image model failed; trying next route",
                         extra={"model": current_model, "error": str(exc)[:300]},
@@ -272,6 +332,17 @@ class ImageGenerationService:
 
 
 image_generation_service = ImageGenerationService()
+
+# Secret-free outcome of the most recent request, for the health endpoint.
+_last_image_result: dict[str, Any] = {}
+
+
+def get_image_status() -> dict[str, Any]:
+    return {
+        "providers": _provider_order(),
+        "cloudflare_credentials": len(image_generation_service.key_pairs),
+        "last_result": dict(_last_image_result) or None,
+    }
 
 
 def _openai_options(size: str) -> tuple[str, str]:
@@ -350,27 +421,30 @@ async def _generate_pollinations(prompt: str, width: int, height: int) -> bytes:
     return response.content
 
 
+_PROMPT_ENHANCEMENT_TIMEOUT_SECONDS = 10
+
+
 async def _enhance_image_prompt(prompt: str) -> str:
     """Transform a user request into a richer visual prompt when text LLMs are available."""
     clean = prompt.strip()
     try:
         from src.services.llm import llm_service
 
-        expanded = await llm_service.generate(
-            prompt=(
-                f"Transform this user request into an elite, detailed image generation prompt: '{clean}'.\n"
-                "Incorporate subject, environment, composition, lighting, camera perspective, "
-                "textures, mood, atmosphere, and visual hierarchy."
-            ),
-            system_instruction=(
-                "You are an expert AI Prompt Engineer. Output ONLY the enhanced visual prompt string "
-                "with no quotes or conversation."
-            ),
-            max_output_tokens=150,
-        )
+        async with asyncio.timeout(_PROMPT_ENHANCEMENT_TIMEOUT_SECONDS):
+            expanded = await llm_service.generate(
+                prompt=f"Image request: {clean}",
+                system_instruction=(
+                    "Rewrite the request as one image-generation prompt under 90 words. Keep every subject, "
+                    "count, colour, style, and piece of quoted text exactly as requested; never replace them. "
+                    "Add only composition, lighting, and texture details that fit. Drop phrases such as "
+                    "'generate an image of'. Output only the prompt."
+                ),
+                temperature=0.4,
+                max_output_tokens=700,
+            )
         expanded_clean = expanded.strip().strip('"\'`')
         if len(expanded_clean) > 10:
-            return expanded_clean
+            return expanded_clean[:_FLUX_1_MAX_PROMPT_CHARS]
     except Exception as exc:
         # Image generation must remain usable even when the text provider is down.
         logger.warning("Image prompt enhancement failed; using original prompt", extra={"error": str(exc)[:300]})
@@ -408,13 +482,17 @@ async def _generate_from_provider(
     width: int,
     height: int,
     model: Optional[str],
+    input_images: Optional[list] = None,
 ) -> tuple[bytes, str | None, str]:
+    if input_images and provider != "cloudflare":
+        raise ValueError(f"{provider} cannot edit an attached image")
     if provider == "cloudflare":
         result = await image_generation_service.generate_image(
             prompt=prompt,
-            model=model or MODEL_FLUX_2_KLEIN_9B,
+            model=model,
             width=width,
             height=height,
+            input_images=input_images,
             allow_public_fallback=False,
         )
         return _decode_base64_image(result["image"]), None, str(result.get("model") or MODEL_FLUX_2_KLEIN_9B)
@@ -431,8 +509,9 @@ async def generate_and_store_image(
     prompt: str,
     user_id: str,
     workspace_id: Optional[str] = None,
-    size: str = "1024x1024",
+    size: Optional[str] = None,
     model: Optional[str] = None,
+    input_images: Optional[list] = None,
     drive_access_token: Optional[str] = None,
     drive_refresh_token: Optional[str] = None,
 ) -> GeneratedImage:
@@ -442,7 +521,10 @@ async def generate_and_store_image(
     if len(raw_prompt) > 4000:
         raise ValueError("Image prompts are limited to 4000 characters")
 
-    clean_prompt = await _enhance_image_prompt(raw_prompt)
+    size = size or infer_image_size(raw_prompt)
+    # An edit instruction must reach the model verbatim; embellishing it would
+    # change parts of the picture the user never mentioned.
+    clean_prompt = raw_prompt if input_images else await _enhance_image_prompt(raw_prompt)
     width, height = _parse_size(size)
 
     image_bytes: bytes | None = None
@@ -460,6 +542,7 @@ async def generate_and_store_image(
                 width,
                 height,
                 model,
+                input_images,
             )
             _detect_image_format(image_bytes)
             selected_provider = provider
@@ -470,6 +553,14 @@ async def generate_and_store_image(
             failures.append(f"{provider}: {type(exc).__name__}: {str(exc)[:180]}")
             logger.warning("Image provider failed; trying fallback", extra={"provider": provider, "error": str(exc)[:300]})
 
+    _last_image_result.clear()
+    _last_image_result.update({
+        "ok": image_bytes is not None,
+        "provider": selected_provider or None,
+        "model": selected_model or None,
+        "failed_providers": [failure.split(":", 1)[0] for failure in failures],
+        "at": datetime.now(timezone.utc).isoformat(),
+    })
     if image_bytes is None:
         raise RuntimeError("All image providers failed. " + " | ".join(failures))
 
@@ -498,7 +589,7 @@ async def generate_and_store_image(
         except Exception as exc:
             logger.warning("Failed to upload generated image to Drive", extra={"error": str(exc)[:300]})
 
-    base64_payload = base64.b64encode(image_bytes).decode("utf-8") if len(image_bytes) <= 12 * 1024 * 1024 else None
+    base64_payload = base64.b64encode(image_bytes).decode("utf-8") if len(image_bytes) <= 10 * 1024 * 1024 else None
     document = Document(
         user_id=user_id,
         file_name=file_name,

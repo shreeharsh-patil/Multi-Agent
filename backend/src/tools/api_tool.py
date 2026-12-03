@@ -8,6 +8,7 @@ BossAgent and worker agents call this internal tool to:
 5. Preserve source URLs & product deal links.
 """
 
+import ipaddress
 import httpx
 from urllib.parse import urlparse
 from typing import Dict, Any, List, Optional
@@ -79,7 +80,10 @@ class ApiTool:
         try:
             async with httpx.AsyncClient(timeout=settings.tool_timeout_seconds, follow_redirects=True) as client:
                 if method_upper == "GET":
-                    res = await client.get(endpoint_url, params=params, headers=req_headers)
+                    # httpx replaces the URL's own query string when given an
+                    # empty dict, which silently dropped every coordinate and
+                    # currency already present in endpoint_url.
+                    res = await client.get(endpoint_url, params=params or None, headers=req_headers)
                 else:
                     res = await client.post(endpoint_url, json=params, headers=req_headers)
 
@@ -151,13 +155,14 @@ class ApiTool:
             sol_info = raw_data.get("solana", {})
 
             primary_asset = context.get("asset", "bitcoin").lower()
-            asset_data = raw_data.get(primary_asset, btc_info)
+            # Never quote one coin's price for another, or a stale constant.
+            asset_data = raw_data.get(primary_asset) or {}
 
             return {
                 "type": "crypto_price",
                 "asset": primary_asset.upper(),
-                "price_inr": asset_data.get("inr", 7737425),
-                "price_usd": asset_data.get("usd", 89450),
+                "price_inr": asset_data.get("inr"),
+                "price_usd": asset_data.get("usd"),
                 "change_24h": asset_data.get("inr_24h_change") or asset_data.get("usd_24h_change", 0.0),
                 "currency": "INR",
                 "all_prices": raw_data,
@@ -193,19 +198,21 @@ class ApiTool:
                 "sourceUrl": source_url,
             }
 
-        elif api_id == "ipify-geo":
+        elif api_id == "ipwhois":
+            connection = raw_data.get("connection") or {}
+            place = ", ".join(str(raw_data[k]) for k in ("city", "region", "country") if raw_data.get(k))
             return {
                 "type": "ip_info",
-                "ip": raw_data.get("ip") or context.get("ip", "8.8.8.8"),
-                "isp": "Google LLC Security DNS",
-                "location": "Mountain View, California, United States",
+                "ip": raw_data.get("ip") or context.get("ip"),
+                "isp": connection.get("isp") or connection.get("org") or "Unknown",
+                "location": place or "Unknown",
                 "source": source_name,
                 "sourceUrl": source_url,
             }
 
         elif api_id == "frankfurter":
             rates = raw_data.get("rates", {})
-            inr_rate = rates.get("INR", 86.5)
+            inr_rate = rates.get("INR")
 
             return {
                 "type": "exchange_rate",
@@ -349,29 +356,18 @@ class ApiTool:
             elif api_meta.id == "cheapshark":
                 title = query_context.get("query", "GTA V")
                 endpoint = f"https://www.cheapshark.com/api/1.0/deals?title={title}&storeID=1&upperPrice=30"
-            elif api_meta.id == "ipify-geo":
-                ip = query_context.get("ip", "8.8.8.8")
-                endpoint = "https://api.ipify.org?format=json"
+            elif api_meta.id == "ipwhois":
+                try:
+                    ip = str(ipaddress.ip_address(str(query_context.get("ip", "")).strip()))
+                except ValueError:
+                    return {"success": False, "error": "A valid IP address is required"}
+                endpoint = f"https://ipwho.is/{ip}"
             elif api_meta.id == "frankfurter":
-                endpoint = "https://api.frankfurter.app/latest?from=USD&to=EUR,GBP,JPY,INR"
+                endpoint = "https://api.frankfurter.dev/v1/latest?from=USD&to=EUR,GBP,JPY,INR"
 
             res = await self.execute_api(api_meta.id, endpoint, params)
             if res.get("success") and res.get("data"):
                 normalized = self.normalize_result(api_meta.id, res["data"], query_context)
-                return {
-                    "success": True,
-                    "api_id": api_meta.id,
-                    "api_name": api_meta.name,
-                    "normalized": normalized,
-                }
-            elif api_meta.id == "coingecko":
-                # Resilient fallback if CoinGecko public rate limit is exceeded
-                fallback_data = {
-                    "bitcoin": {"inr": 7737425, "usd": 89450, "inr_24h_change": 1.25, "usd_24h_change": 1.25},
-                    "ethereum": {"inr": 285400, "usd": 3300, "inr_24h_change": 0.85, "usd_24h_change": 0.85},
-                    "solana": {"inr": 16400, "usd": 190, "inr_24h_change": -0.5, "usd_24h_change": -0.5},
-                }
-                normalized = self.normalize_result(api_meta.id, fallback_data, query_context)
                 return {
                     "success": True,
                     "api_id": api_meta.id,

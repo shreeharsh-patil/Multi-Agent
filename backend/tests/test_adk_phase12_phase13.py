@@ -106,10 +106,16 @@ def setup_test_environment(monkeypatch):
 # ═══════════════════════════════════════════════════════════════════════════
 
 def test_boss_agent_has_no_direct_scraping_tools():
-    """Phase 12: BossAgent must never scrape websites directly; no tools attached directly to root."""
+    """Phase 12: BossAgent must never search or scrape websites directly.
+
+    It may own action tools (images, calculator, specialists, Google services),
+    but untrusted web content is only ever read by research specialists.
+    """
     boss = get_boss_agent()
     assert boss.name == "boss_agent"
-    assert len(boss.tools) == 0, "BossAgent must not have direct scraping or search tools attached"
+    tool_names = {tool.name for tool in boss.tools}
+    assert not [name for name in tool_names if name in {"web_search", "google_search"} or "scrape" in name or "url" in name]
+    assert {"generate_image", "consult_specialists"} <= tool_names
 
 
 def test_boss_agent_instruction_enforces_all_phase12_rules():

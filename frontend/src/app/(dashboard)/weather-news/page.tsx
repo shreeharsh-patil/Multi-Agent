@@ -452,7 +452,7 @@ export default function WeatherNewsPage() {
             <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20">
               <CloudSun className="h-5 w-5" />
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Weather & News</h1>
+            <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Weather & News</h1>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             Live weather forecasts, news headlines, and AI-powered insights.
@@ -564,7 +564,7 @@ export default function WeatherNewsPage() {
                       <div key={label} className="p-3 rounded-lg bg-secondary/40 border border-border/40 flex items-center gap-3">
                         <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
                         <div>
-                          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider">{label}</p>
+                          <p className="text-xs uppercase font-semibold text-muted-foreground tracking-wider">{label}</p>
                           <p className="text-xs sm:text-sm font-semibold text-foreground">{value}</p>
                         </div>
                       </div>
@@ -587,7 +587,7 @@ export default function WeatherNewsPage() {
                         <Icon className="h-4 w-4" />
                       </div>
                       <div>
-                        <p className="text-[10px] uppercase font-medium text-muted-foreground">{label}</p>
+                        <p className="text-xs uppercase font-medium text-muted-foreground">{label}</p>
                         <p className={`text-xs sm:text-sm font-semibold ${color}`}>{value}</p>
                       </div>
                     </CardContent>
@@ -612,7 +612,7 @@ export default function WeatherNewsPage() {
                             <CardTitle className="text-xs sm:text-sm font-semibold">
                               {new Date(day.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                             </CardTitle>
-                            <Badge variant="secondary" className="text-[10px] font-medium gap-1">
+                            <Badge variant="secondary" className="text-xs font-medium gap-1">
                               🌧 {day.chanceOfRain}%
                             </Badge>
                           </CardHeader>
@@ -627,7 +627,7 @@ export default function WeatherNewsPage() {
                               <div className="grid grid-cols-4 gap-1 mt-3 pt-3 border-t border-border/60">
                                 {hourly.map((h, hi) => (
                                   <div key={hi} className="text-center">
-                                    <p className="text-[9px] text-muted-foreground">{String(Math.floor(parseInt(h.time || '0') / 100)).padStart(2, '0')}:00</p>
+                                    <p className="text-xs text-muted-foreground">{String(Math.floor(parseInt(h.time || '0') / 100)).padStart(2, '0')}:00</p>
                                     <p className="text-xs font-semibold text-foreground">{h.tempC}°</p>
                                   </div>
                                 ))}
@@ -697,7 +697,7 @@ export default function WeatherNewsPage() {
                   <Newspaper className="h-4 w-4 text-primary" />
                   {news.category || newsCategory} Headlines ({articles.length})
                 </h2>
-                <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
                   <Clock className="h-3 w-3" /> Updated live
                 </span>
               </div>
@@ -733,7 +733,7 @@ export default function WeatherNewsPage() {
                             {article.description}
                           </p>
                         )}
-                        <div className="flex items-center justify-between pt-2 border-t border-border text-[11px]">
+                        <div className="flex items-center justify-between pt-2 border-t border-border text-xs">
                           {article.pubDate ? (
                             <span className="text-muted-foreground flex items-center gap-1">
                               <Clock className="h-3 w-3" />
@@ -812,7 +812,7 @@ export default function WeatherNewsPage() {
                       ? <MiniMarkdown text={msg.content} />
                       : <p className="leading-relaxed">{msg.content}</p>
                     }
-                    <p className={`text-[10px] mt-1.5 text-right ${msg.role === 'user' ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
+                    <p className={`text-xs mt-1.5 text-right ${msg.role === 'user' ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
                       {msg.ts.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </p>
                   </div>

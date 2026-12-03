@@ -121,7 +121,7 @@ Format the response with clear sections and bullet points.`,
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-[#faf9f5] animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="font-sans text-2xl font-normal tracking-[-0.03em] text-[#26251e] sm:text-3xl">Planner</h1>
+          <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Planner</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Study planning, task management, and schedule tracking
           </p>
@@ -254,12 +254,12 @@ Format the response with clear sections and bullet points.`,
                     >
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-sm text-foreground truncate">{plan.title}</p>
-                        <p className="text-[10px] text-muted-foreground mt-0.5 font-sans">
+                        <p className="text-xs text-muted-foreground mt-0.5 font-sans">
                           {formatDate(plan.createdAt)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <Badge variant="secondary" className="bg-card text-muted-foreground border border-border text-[10px] px-2 py-0.5 shadow-none">Plan</Badge>
+                        <Badge variant="secondary" className="bg-card text-muted-foreground border border-border text-xs px-2 py-0.5 shadow-none">Plan</Badge>
                         <Button
                           variant="ghost"
                           size="icon"

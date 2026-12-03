@@ -143,7 +143,7 @@ export function MermaidWorkspace({ content, title = 'Visual study map' }: { cont
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-2 text-base font-sans font-normal tracking-[-0.02em]">
             <GitBranch className="h-4 w-4 text-primary" /> {title}
-            <Badge variant="secondary" className="text-[10px] bg-secondary border border-border">{isMindmap ? 'Mind map' : 'Flowchart'}</Badge>
+            <Badge variant="secondary" className="text-xs bg-secondary border border-border">{isMindmap ? 'Mind map' : 'Flowchart'}</Badge>
           </CardTitle>
           <div className="flex items-center gap-1">
             <Button variant={activeTab === 'diagram' ? 'secondary' : 'ghost'} size="sm" className="h-8 text-xs" onClick={() => setActiveTab('diagram')}>Preview</Button>
@@ -165,7 +165,7 @@ export function MermaidWorkspace({ content, title = 'Visual study map' }: { cont
           <div className="space-y-3">
             <Textarea value={code} onChange={(e) => setCode(e.target.value)} className="min-h-[260px] font-mono text-xs leading-relaxed bg-[#26251e] text-[#f7f7f4] border-0" spellCheck={false} />
             <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-[11px] text-muted-foreground">Edit Mermaid syntax, then switch to Preview.</p>
+              <p className="text-xs text-muted-foreground">Edit Mermaid syntax, then switch to Preview.</p>
               <Button size="sm" variant="outline" onClick={() => setCode(code.trimStart().startsWith('mindmap') ? DEFAULT_FLOWCHART : DEFAULT_MINDMAP)} className="h-8 gap-1.5 text-xs"><Wand2 className="h-3.5 w-3.5" /> Use {isMindmap ? 'flowchart' : 'mind map'} template</Button>
             </div>
           </div>
@@ -173,7 +173,7 @@ export function MermaidWorkspace({ content, title = 'Visual study map' }: { cont
           <div className="relative min-h-[300px] overflow-auto rounded-lg border border-border bg-[#faf9f5] p-5">
             <div className="absolute right-3 top-3 z-10 flex items-center gap-1 rounded-md border border-border bg-white/90 p-1 shadow-sm">
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setZoom((value) => Math.max(.5, value - .1))}><Minus className="h-3 w-3" /></Button>
-              <span className="w-10 text-center text-[10px] text-muted-foreground">{Math.round(zoom * 100)}%</span>
+              <span className="w-10 text-center text-xs text-muted-foreground">{Math.round(zoom * 100)}%</span>
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setZoom((value) => Math.min(1.8, value + .1))}><Plus className="h-3 w-3" /></Button>
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={downloadSvg} title="Download SVG"><Download className="h-3 w-3" /></Button>
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setZoom(1)} title="Reset zoom"><Maximize2 className="h-3 w-3" /></Button>

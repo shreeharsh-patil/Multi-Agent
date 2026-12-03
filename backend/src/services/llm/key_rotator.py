@@ -31,7 +31,8 @@ class GeminiClientRotator:
                 os.environ["GEMINI_API_KEY"] = key
                 client = genai.Client(
                     api_key=key,
-                    http_options=types.HttpOptions(api_version='v1')
+                    # System instructions are only accepted by v1beta.
+                    http_options=types.HttpOptions(api_version='v1beta', timeout=45_000)
                 )
                 self.clients.append((key, client))
             except Exception as e:

@@ -222,7 +222,7 @@ export default function ResearchPage() {
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-[#faf9f5] animate-fade-in">
       <div className="space-y-1">
-        <h1 className="font-sans text-2xl font-normal tracking-[-0.03em] text-[#26251e] sm:text-3xl">Research</h1>
+        <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Research</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Internet research, source comparison, and report generation
         </p>
@@ -295,7 +295,7 @@ export default function ResearchPage() {
                     )}
                     {stage.label}
                   </div>
-                  <p className="mt-1 text-[10px] text-muted-foreground leading-normal">{stage.detail}</p>
+                  <p className="mt-1 text-xs text-muted-foreground leading-normal">{stage.detail}</p>
                 </div>
               ))}
             </div>
@@ -395,12 +395,12 @@ export default function ResearchPage() {
                     >
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-sm text-foreground truncate">{report.query}</p>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">
+                        <p className="text-xs text-muted-foreground mt-0.5">
                           {formatDate(report.createdAt)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <Badge variant="secondary" className="bg-card text-muted-foreground border border-border text-[10px] px-2 py-0.5 shadow-none">Report</Badge>
+                        <Badge variant="secondary" className="bg-card text-muted-foreground border border-border text-xs px-2 py-0.5 shadow-none">Report</Badge>
                         <Button
                           variant="ghost"
                           size="icon"

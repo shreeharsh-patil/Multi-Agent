@@ -1,7 +1,8 @@
 "use client";
 
+import { PageHeader } from '@/components/page-header'
 import { useState, useRef } from "react";
-import { Sparkles, ListChecks, CheckCircle2, Circle, Play, RefreshCw, Loader2 } from "lucide-react";
+import { Sparkles, CheckCircle2, Circle, Play, RefreshCw, Loader2 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/markdown-renderer";
 import { getAccessToken } from "@/lib/auth-store";
 
@@ -125,18 +126,7 @@ export default function TaskRunnerPage() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-border/40 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <ListChecks className="w-6 h-6 text-primary" />
-            <h1 className="text-2xl font-bold tracking-tight">Multi-Step Task Runner</h1>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            Give it a complex goal — it plans, executes each step, and verifies the final deliverable in real-time.
-          </p>
-        </div>
-      </div>
+      <PageHeader title="Task runner" description="Describe a goal. The agent plans the steps, runs each one, and checks the result." />
 
       {/* Input Panel */}
       <div className="bg-card border rounded-xl p-5 shadow-sm space-y-4">

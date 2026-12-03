@@ -26,6 +26,8 @@ python-docx>=1.1.0
 python-pptx>=1.0.0
 markdown>=3.6.0
 beautifulsoup4>=4.12.0
+# Imported directly for RSS parsing; previously only present transitively.
+defusedxml>=0.7.1
 tiktoken>=0.7.0
 langchain-text-splitters>=0.3.0
 
@@ -55,7 +57,8 @@ playwright>=1.52.0
 tenacity>=8.3.0
 python-json-logger>=2.0.0
 croniter>=2.0.0
-duckduckgo-search>=6.0.0
+# Successor of the discontinued duckduckgo-search package.
+ddgs>=9.0.0
 trafilatura>=1.12.0
 
 # Data Analysis

@@ -1,5 +1,6 @@
 'use client'
 
+import { parseServerDate } from '@/lib/dates'
 import { useState, useEffect, useCallback } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -68,7 +69,7 @@ type Phase = 'idle' | 'generating' | 'answering' | 'submitting' | 'results'
 
 function formatDate(iso: string) {
   try {
-    const d = new Date(iso)
+    const d = parseServerDate(iso) ?? new Date(NaN)
     if (Number.isNaN(d.getTime())) return 'Unknown date'
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   } catch {
@@ -366,7 +367,7 @@ export default function QuizPage() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Quiz</h1>
+            <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Quiz</h1>
             <p className="text-muted-foreground mt-1">
               Generate multiple-choice quizzes on any topic
             </p>
@@ -850,18 +851,18 @@ export default function QuizPage() {
                       <div className="flex-1 min-w-0">
                         <p className="truncate text-xs font-medium">{item.topic}</p>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <Badge variant="secondary" className={`text-[10px] ${getDifficultyColor(item.difficulty)}`}>
+                          <Badge variant="secondary" className={`text-xs ${getDifficultyColor(item.difficulty)}`}>
                             {item.difficulty}
                           </Badge>
                           {item.completed && pct !== null ? (
-                            <span className={`text-[11px] font-medium ${getScoreColor(pct)}`}>
+                            <span className={`text-xs font-medium ${getScoreColor(pct)}`}>
                               {pct}%
                             </span>
                           ) : item.completed === false ? (
-                            <span className="text-[11px] text-muted-foreground">In progress</span>
+                            <span className="text-xs text-muted-foreground">In progress</span>
                           ) : null}
                         </div>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">
+                        <p className="text-xs text-muted-foreground mt-0.5">
                           {formatDate(item.created_at)}
                         </p>
                       </div>

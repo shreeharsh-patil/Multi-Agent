@@ -1,3 +1,5 @@
+import asyncio
+import threading
 from typing import Optional
 from src.services.vector_store.base import VectorStore
 from src.config import settings
@@ -64,6 +66,23 @@ class InMemoryVectorStore(VectorStore):
 
 
 _vector_store: Optional[VectorStore] = None
+_init_lock = threading.Lock()
+
+
+async def open_vector_store() -> VectorStore:
+    """Return the store without blocking the event loop on first use.
+
+    Importing the vector database takes several seconds. Doing that on the
+    loop stalled every request on the server, not only the one that needed it.
+    """
+    if _vector_store is not None:
+        return _vector_store
+    return await asyncio.to_thread(_open_locked)
+
+
+def _open_locked() -> VectorStore:
+    with _init_lock:
+        return get_vector_store()
 
 
 def get_vector_store() -> VectorStore:

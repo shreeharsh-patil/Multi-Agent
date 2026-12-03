@@ -3,11 +3,12 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { cn } from '@/lib/utils'
 import { useSidebar } from '@/context/sidebar-context'
 import { api } from '@/lib/api'
+import { parseServerDate } from '@/lib/dates'
 import {
   LayoutDashboard,
   Bot,
@@ -35,6 +36,7 @@ import {
   CloudSun,
   Users,
   X,
+  ChevronDown,
 } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
@@ -44,25 +46,28 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { toast } from 'sonner'
 import { openCommandPalette } from '@/components/command-palette'
 
-// Map existing functional routes to standard names from prompt style
-const navigation = [
-  { name: 'Workspace', href: '/dashboard', icon: LayoutDashboard },
-  { name: 'Agent Swarm', href: '/swarm', icon: Users },
-  { name: 'Task Runner', href: '/task-runner', icon: ListChecks },
-  { name: 'Code Agent', href: '/code-agent', icon: FileCode },
-  { name: 'Search', href: '/research', icon: Search },
+type NavItem = { name: string; href: string; icon: typeof Bot }
+
+const primaryNavigation: NavItem[] = [
+  { name: 'Home', href: '/dashboard', icon: LayoutDashboard },
+  { name: 'Agents', href: '/agents', icon: Bot },
+  { name: 'Research', href: '/research', icon: Search },
   { name: 'Library', href: '/documents', icon: BookOpen },
-  { name: 'Drive', href: '/drive', icon: HardDrive },
-  { name: 'Agentic', href: '/agents', icon: Bot },
   { name: 'Workflows', href: '/workflows', icon: Workflow },
-  { name: 'Data Analysis', href: '/data-analysis', icon: BarChart2 },
-  { name: 'Weather & News', href: '/weather-news', icon: CloudSun },
+]
+
+const moreNavigation: NavItem[] = [
+  { name: 'Agent swarm', href: '/swarm', icon: Users },
+  { name: 'Task runner', href: '/task-runner', icon: ListChecks },
+  { name: 'Code agent', href: '/code-agent', icon: FileCode },
+  { name: 'Data analysis', href: '/data-analysis', icon: BarChart2 },
   { name: 'Notes', href: '/notes', icon: StickyNote },
-  { name: 'Scheduled', href: '/planner', icon: Calendar },
-  { name: 'Memory', href: '/memory', icon: BrainCircuit },
   { name: 'Flashcards', href: '/flashcards', icon: GalleryVerticalEnd },
-  { name: 'Templates', href: '/templates', icon: LibraryBig },
-  { name: 'Settings', href: '/settings', icon: Settings },
+  { name: 'Planner', href: '/planner', icon: Calendar },
+  { name: 'Drive', href: '/drive', icon: HardDrive },
+  { name: 'Memory', href: '/memory', icon: BrainCircuit },
+  { name: 'Prompt library', href: '/templates', icon: LibraryBig },
+  { name: 'Weather and news', href: '/weather-news', icon: CloudSun },
 ]
 
 interface SidebarConversation {
@@ -74,6 +79,8 @@ interface SidebarConversation {
 export function Sidebar() {
   const pathname = usePathname()
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const activeConversationId = pathname === '/chat' ? searchParams?.get('id') : null
   const { data: session } = useSession()
   const { isCollapsed, toggle, mobileMenuOpen, setMobileMenuOpen } = useSidebar()
   const collapsed = isCollapsed && !mobileMenuOpen
@@ -85,6 +92,11 @@ export function Sidebar() {
   const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null)
   const [deletingConversation, setDeletingConversation] = useState(false)
   const [activeWorkspace, setActiveWorkspace] = useState('all')
+  const inMoreTools = moreNavigation.some((item) => pathname === item.href || pathname.startsWith(item.href + '/'))
+  const [moreOpen, setMoreOpen] = useState(inMoreTools)
+  useEffect(() => {
+    if (inMoreTools) setMoreOpen(true)
+  }, [inMoreTools])
 
   const isChatRoute = pathname === '/chat' || pathname.startsWith('/chat/')
   const [documents, setDocuments] = useState<any[]>([])
@@ -189,7 +201,7 @@ export function Sidebar() {
       : conversations
 
     visible.forEach((conv) => {
-      const date = new Date(conv.createdAt)
+      const date = parseServerDate(conv.createdAt) ?? now
       if (date >= todayStart) {
         todayList.push(conv)
       } else if (date >= yesterdayStart) {
@@ -237,9 +249,7 @@ export function Sidebar() {
       }
       setConversations(prev => prev.filter(c => c.id !== id))
       setPendingDelete(null)
-      if (pathname === '/chat' || pathname.startsWith('/chat/')) {
-        router.push('/chat')
-      }
+      if (id === activeConversationId) router.push('/chat')
       toast.success('Conversation deleted')
     } catch (error) {
       console.error('Failed to delete conversation:', error)
@@ -271,7 +281,7 @@ export function Sidebar() {
     if (res.success && res.data) {
       setConversations(prev => prev.map(c => (c.id === id ? { ...c, title: res.data!.title } : c)))
     } else {
-      console.error('Failed to rename conversation:', res.error)
+      toast.error(res.error || 'The conversation could not be renamed')
     }
     cancelRename()
   }
@@ -280,22 +290,21 @@ export function Sidebar() {
     if (list.length === 0) return null
     return (
       <div className="space-y-1 mb-4">
-        <h4 className="px-3 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
+        <h4 className="px-3 pb-1 text-xs font-medium text-muted-foreground">
           {title}
         </h4>
         <div className="space-y-0.5">
           {list.map((conv) => {
-            const isActive = pathname.includes(conv.id)
+            const isActive = activeConversationId === conv.id
             const isRenaming = renamingId === conv.id
             return (
               <div
                 key={conv.id}
-                onClick={() => { if (!isRenaming) { router.push(`/chat?id=${conv.id}`); setMobileMenuOpen(false); } }}
                 className={cn(
-                  "group relative flex min-w-0 items-center justify-between px-3 py-2 rounded-[8px] text-sm cursor-pointer transition-all duration-150",
+                  "group relative flex min-h-9 min-w-0 items-center rounded-lg",
                   isActive
-                    ? "bg-background text-foreground border border-border font-semibold shadow-xs"
-                    : "text-muted-foreground hover:text-foreground hover:bg-background/50"
+                    ? "bg-accent/70 font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-accent/40 hover:text-foreground"
                 )}
               >
                 {isRenaming ? (
@@ -314,19 +323,24 @@ export function Sidebar() {
                   />
                 ) : (
                   <>
-                    <span className="truncate w-full pr-10 text-xs">
+                    <Link
+                      href={`/chat?id=${conv.id}`}
+                      onClick={() => setMobileMenuOpen(false)}
+                      aria-current={isActive ? 'page' : undefined}
+                      className="block w-full truncate rounded-lg py-2 pl-3 pr-[4.5rem] text-[13px] lg:pr-3 lg:group-focus-within:pr-[4.5rem] lg:group-hover:pr-[4.5rem]"
+                    >
                       {conv.title}
-                    </span>
+                    </Link>
 
                     {/* Hover actions */}
-                    <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-1 opacity-100 transition-opacity lg:right-2 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+                    <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
                       <button
                         onClick={(e) => startRename(conv.id, conv.title, e)}
                         className="flex h-8 w-8 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
                         title="Rename"
                         aria-label={`Rename ${conv.title}`}
                       >
-                        <Pencil className="h-3 w-3 stroke-[1.5]" />
+                        <Pencil className="h-3.5 w-3.5 stroke-[1.5]" />
                       </button>
                       <button
                         onClick={(e) => handleDeleteConversation(conv, e)}
@@ -334,7 +348,7 @@ export function Sidebar() {
                         title="Delete"
                         aria-label={`Delete ${conv.title}`}
                       >
-                        <Trash2 className="h-3 w-3 stroke-[1.5]" />
+                        <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
                       </button>
                     </div>
                   </>
@@ -347,10 +361,33 @@ export function Sidebar() {
     )
   }
 
+  const renderNavItem = (item: NavItem, isMobile: boolean) => {
+    const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
+    const iconOnly = collapsed && !isMobile
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={() => setMobileMenuOpen(false)}
+        aria-current={isActive ? 'page' : undefined}
+        aria-label={iconOnly ? item.name : undefined}
+        title={iconOnly ? item.name : undefined}
+        className={cn(
+          'flex items-center rounded-lg text-sm font-medium',
+          iconOnly ? 'mx-auto h-10 w-10 justify-center' : 'h-9 w-full gap-3 px-3 max-lg:h-11',
+          isActive ? 'bg-accent/70 text-foreground' : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
+        )}
+      >
+        <item.icon className={cn('h-[18px] w-[18px] shrink-0 stroke-[1.5]', isActive && 'text-primary')} />
+        {!iconOnly && <span className="truncate">{item.name}</span>}
+      </Link>
+    )
+  }
+
   const renderSidebarContent = (isMobile: boolean) => (
     <>
       {/* Top Header Section */}
-      <div className="p-4 flex flex-col gap-4 border-b border-border shrink-0">
+      <div className="flex shrink-0 flex-col gap-2.5 border-b border-border p-3.5">
         <div className="flex items-center justify-between h-9">
           {collapsed && !isMobile ? (
             <button
@@ -399,8 +436,8 @@ export function Sidebar() {
           <Search className="h-4 w-4 shrink-0" strokeWidth={1.5} />
           {(!collapsed || isMobile) ? (
             <>
-              <span className="flex-1 text-left text-xs">Search workspace</span>
-              <kbd className="rounded-[4px] border border-border bg-secondary px-1.5 py-0.5 text-[9px] text-muted-foreground">Ctrl K</kbd>
+              <span className="flex-1 text-left text-[13px]">Search</span>
+              <kbd className="rounded-[4px] border border-border bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">Ctrl K</kbd>
             </>
           ) : null}
         </button>
@@ -410,7 +447,7 @@ export function Sidebar() {
           onClick={() => { handleNewChat(); if (isMobile) setMobileMenuOpen(false); }}
           className={cn(
             "flex items-center justify-center rounded-[8px] border border-border text-[13px] font-semibold text-foreground transition-all active:scale-[0.98] shadow-xs bg-card cursor-pointer",
-            (isCollapsed && !isMobile)
+            (collapsed && !isMobile)
               ? "h-9 w-9 hover:bg-secondary/40 mx-auto gap-0" 
               : "w-full py-2 hover:bg-secondary/40 gap-2"
           )}
@@ -421,58 +458,41 @@ export function Sidebar() {
             "transition-all duration-300 ease-in-out whitespace-nowrap overflow-hidden",
             (collapsed && !isMobile) ? "opacity-0 w-0" : "opacity-100 w-auto"
           )}>
-            New Chat
+            New chat
           </span>
         </button>
       </div>
 
       {/* Main Navigation Links */}
-      <div className="flex-1 px-3 py-4 space-y-6 overflow-y-auto overflow-x-hidden scrollbar-thin">
-        <div className="space-y-1">
-          {navigation.map((item) => {
-            const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
-            return (
-              <div key={item.name} className="relative group/tooltip">
-                <Link
-                  href={item.href}
-                  prefetch={true}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={cn(
-                    "flex items-center rounded-[8px] font-semibold text-sm transition-all duration-200 relative h-10",
-                    (collapsed && !isMobile)
-                      ? "justify-center h-10 w-10 mx-auto gap-0 px-0" 
-                      : "w-full px-3 py-2 gap-3",
-                    isActive 
-                      ? "bg-card text-foreground border border-border shadow-xs" 
-                      : "text-muted-foreground hover:text-foreground hover:bg-card/50"
-                  )}
-                >
-                  <item.icon className={cn("h-4.5 w-4.5 stroke-[1.5] shrink-0", isActive ? "text-primary" : "text-muted-foreground")} />
-                  <span className={cn(
-                    "transition-all duration-300 ease-in-out whitespace-nowrap overflow-hidden truncate",
-                    (collapsed && !isMobile) ? "opacity-0 w-0" : "opacity-100 w-auto"
-                  )}>
-                    {item.name}
-                  </span>
-                </Link>
-
-                {/* Collapsed Tooltip */}
-                {collapsed && !isMobile && (
-                  <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 rounded-[6px] bg-card border border-border text-xs font-semibold text-foreground whitespace-nowrap opacity-0 pointer-events-none group-hover/tooltip:opacity-100 transition-opacity duration-150 z-50 shadow-xs">
-                    {item.name}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
+      <div className="flex-1 px-3 py-3 space-y-4 overflow-y-auto overflow-x-hidden scrollbar-thin">
+        <nav aria-label="Workspace" className="space-y-0.5">
+          {primaryNavigation.map((item) => renderNavItem(item, isMobile))}
+          {collapsed && !isMobile ? (
+            <div className="space-y-0.5 border-t border-border pt-2">
+              {moreNavigation.map((item) => renderNavItem(item, isMobile))}
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setMoreOpen((open) => !open)}
+                aria-expanded={moreOpen}
+                className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+              >
+                <ChevronDown className={cn('h-[18px] w-[18px] shrink-0 stroke-[1.5] transition-transform', !moreOpen && '-rotate-90')} />
+                More tools
+              </button>
+              {moreOpen && moreNavigation.map((item) => renderNavItem(item, isMobile))}
+            </>
+          )}
+        </nav>
 
         {/* Documents Explorer Section */}
         {isChatRoute && (!collapsed || isMobile) && (
           <div className="space-y-2 pt-4 border-t border-border">
             <div className="px-3 flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
-                Documents Explorer
+              <span className="text-xs font-medium text-muted-foreground">
+                Files
               </span>
               <FolderOpen className="h-3.5 w-3.5 text-muted-foreground" />
             </div>
@@ -485,8 +505,8 @@ export function Sidebar() {
                   <Skeleton className="h-8 w-11/12" />
                 </div>
               ) : documents.length === 0 ? (
-                <div className="text-center py-6 text-[10px] text-muted-foreground px-2">
-                  No documents index. Drag & drop files in chat to upload.
+                <div className="px-2 py-3 text-xs text-muted-foreground px-2">
+                  Files you add to a chat appear here.
                 </div>
               ) : (
                 <div className="space-y-0.5">
@@ -505,7 +525,7 @@ export function Sidebar() {
                         className="w-full flex items-center gap-2.5 rounded-[8px] px-2.5 py-1.5 text-left text-xs transition-all hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
                       >
                         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <span className="truncate flex-1 text-[11px] font-sans">{doc.fileName}</span>
+                        <span className="truncate flex-1 text-[13px]">{doc.fileName}</span>
                       </button>
                     )
                   })}
@@ -527,7 +547,7 @@ export function Sidebar() {
                 <Input
                   value={conversationSearch}
                   onChange={(e) => setConversationSearch(e.target.value)}
-                  placeholder="Search chats..."
+                  placeholder="Search chats"
                   className="h-8 bg-card pl-8 text-xs"
                   aria-label="Search conversations"
                 />
@@ -560,11 +580,11 @@ export function Sidebar() {
                   <span className="text-[13px] font-semibold text-foreground truncate leading-tight">
                     {session?.user?.name}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded-[4px] bg-primary text-primary-foreground text-[9px] font-bold tracking-wider uppercase select-none shrink-0">
+                  <span className="px-1.5 py-0.5 rounded-[4px] bg-primary text-primary-foreground text-xs font-semibold select-none shrink-0">
                     Pro
                   </span>
                 </div>
-                <span className="text-[11px] text-muted-foreground truncate">
+                <span className="text-xs text-muted-foreground truncate">
                   {session?.user?.email}
                 </span>
               </div>

@@ -241,7 +241,7 @@ export default function DocumentsPage() {
     <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 bg-background animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="font-sans text-2xl font-normal tracking-[-0.03em] text-[#26251e] sm:text-3xl">Documents</h1>
+          <h1 className="text-2xl font-semibold text-foreground sm:text-[28px]">Documents</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {documents.length} document{documents.length !== 1 ? 's' : ''} · {formatBytes(totalSize)} total
           </p>
@@ -326,7 +326,7 @@ export default function DocumentsPage() {
             </div>
             <div>
               <p className="text-sm font-medium text-foreground">Scope Knowledge</p>
-              <p className="text-[11px] text-muted-foreground">Organize documents into dedicated RAG search scopes.</p>
+              <p className="text-xs text-muted-foreground">Organize documents into dedicated RAG search scopes.</p>
             </div>
           </div>
           <select 
@@ -445,7 +445,7 @@ export default function DocumentsPage() {
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Open in Google Drive"
-                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium border border-[#1f8a65]/30 bg-[#1f8a65]/5 text-[#1f8a65] hover:bg-[#1f8a65]/10 hover:border-[#1f8a65]/50 transition-all shrink-0"
+                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium border border-[#1f8a65]/30 bg-[#1f8a65]/5 text-[#1f8a65] hover:bg-[#1f8a65]/10 hover:border-[#1f8a65]/50 transition-all shrink-0"
                       >
                         <ExternalLink className="h-3 w-3" />
                         Drive
